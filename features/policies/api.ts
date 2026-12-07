@@ -129,6 +129,51 @@ async function handleRes<T>(res: Response): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+export type PolicySimulation = {
+  id: string;
+  status: "COMPLETED" | "PARTIAL" | "FAILED";
+  result_hash: string;
+};
+
+export type PolicyAssessment = {
+  id: string;
+  assessment_type: "IMPACT" | "CONFLICT";
+  status: "COMPLETED" | "REVIEW_REQUIRED" | "BLOCKED";
+  result_hash: string;
+  result: Record<string, unknown>;
+};
+
+export type PolicyReviewAssignment = {
+  id: string;
+  assigned_reviewer_user_id: string;
+  effective_from: string;
+  change_set_version: number;
+};
+
+export type PolicyReview = {
+  id: string;
+  decision: string;
+  required_approvals: number;
+  evidence_hash: string;
+};
+
+export type PolicyGovernanceStatus = {
+  review: PolicyReview;
+  votes: Array<{ id: string; vote: "APPROVE" | "REJECT"; approver_user_id: string; rationale: string }>;
+  approval_status: "RETURNED" | "REVIEW_REJECTED" | "PENDING" | "APPROVED" | "PROMOTED" | "REJECTED" | "STALE";
+  approvals_received: number;
+  approvals_required: number;
+};
+
+export type PolicyPromotionStatus = {
+  promotion: {
+    id: string;
+    status: "SCHEDULED" | "ACTIVATED" | "CANCELLED" | "FAILED";
+    effective_from: string;
+    failure_code: string | null;
+  };
+};
+
 export function useDiscountAuthorityConfigurations(orgId: string) {
   const params = new URLSearchParams({
     policy_key: "COMMERCIAL.DISCOUNT_AUTHORITY",
@@ -232,6 +277,152 @@ export function useSimulateDiscountAuthorityChangeSet(orgId: string, changeSetId
       );
       return handleRes<DiscountAuthoritySimulation>(res);
     },
+  });
+}
+
+export function useRunDiscountAuthorityPolicySimulation(orgId: string, changeSetId: string) {
+  return useMutation<
+    PolicySimulation,
+    Error,
+    {
+      expected_version: number;
+      validation_id: string;
+      scenario_set_id: string;
+      scenario_set_version: number;
+      mode: "SYNTHETIC";
+      scenarios: Array<{
+        scenario_id: string;
+        label: string;
+        context: Record<string, unknown>;
+        effective_at: string;
+      }>;
+    }
+  >({
+    mutationFn: async (input) => {
+      const res = await fetchWithAuth(
+        `${baseUrl(orgId)}/policies/change-sets/${changeSetId}/simulate`,
+        { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) },
+      );
+      return handleRes<PolicySimulation>(res);
+    },
+  });
+}
+
+export function useAssessDiscountAuthorityPolicy(
+  orgId: string,
+  changeSetId: string,
+  assessment: "impact-assessment" | "conflict-check",
+) {
+  return useMutation<PolicyAssessment, Error, { expected_version: number; effective_from: string }>({
+    mutationFn: async (input) => {
+      const res = await fetchWithAuth(
+        `${baseUrl(orgId)}/policies/change-sets/${changeSetId}/${assessment}`,
+        { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) },
+      );
+      return handleRes<PolicyAssessment>(res);
+    },
+  });
+}
+
+export function useAssignDiscountPolicyReviewer(orgId: string, changeSetId: string) {
+  return useMutation<
+    PolicyReviewAssignment,
+    Error,
+    { expected_version: number; effective_from: string; assigned_reviewer_user_id: string }
+  >({
+    mutationFn: async (input) => {
+      const res = await fetchWithAuth(
+        `${baseUrl(orgId)}/policies/change-sets/${changeSetId}/review-assignments`,
+        { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) },
+      );
+      return handleRes<PolicyReviewAssignment>(res);
+    },
+  });
+}
+
+export function useSubmitDiscountPolicyReview(orgId: string, changeSetId: string) {
+  return useMutation<
+    PolicyReview,
+    Error,
+    {
+      expected_version: number;
+      effective_from: string;
+      assignment_id: string;
+      decision: "ACCEPT" | "RETURN" | "REJECT";
+      rationale: string;
+    }
+  >({
+    mutationFn: async (input) => {
+      const res = await fetchWithAuth(
+        `${baseUrl(orgId)}/policies/change-sets/${changeSetId}/review`,
+        { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) },
+      );
+      return handleRes<PolicyReview>(res);
+    },
+  });
+}
+
+export function useDiscountPolicyGovernanceStatus(orgId: string, changeSetId: string, enabled: boolean) {
+  return useQuery<PolicyGovernanceStatus>({
+    queryKey: ["discount-policy-governance", orgId, changeSetId],
+    queryFn: async () => {
+      const res = await fetchWithAuth(
+        `${baseUrl(orgId)}/policies/change-sets/${changeSetId}/governance-status`,
+        { method: "GET" },
+      );
+      return handleRes<PolicyGovernanceStatus>(res);
+    },
+    enabled: isUuid(orgId) && isUuid(changeSetId) && enabled,
+  });
+}
+
+export function useCastDiscountPolicyApprovalVote(orgId: string, reviewId: string) {
+  const client = useQueryClient();
+  return useMutation<
+    { id: string; vote: "APPROVE" | "REJECT" },
+    Error,
+    { vote: "APPROVE" | "REJECT"; rationale: string }
+  >({
+    mutationFn: async (input) => {
+      const res = await fetchWithAuth(
+        `${baseUrl(orgId)}/policies/change-reviews/${reviewId}/approval-votes`,
+        { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) },
+      );
+      return handleRes(res);
+    },
+    onSuccess: () => {
+      client.invalidateQueries({ queryKey: ["discount-policy-governance", orgId] });
+    },
+  });
+}
+
+export function usePromoteDiscountAuthorityChangeSet(orgId: string, changeSetId: string) {
+  return useMutation<
+    { id: string; status: "SCHEDULED" | "ACTIVATED" | "CANCELLED" | "FAILED" },
+    Error,
+    { expected_version: number; review_id: string }
+  >({
+    mutationFn: async (input) => {
+      const res = await fetchWithAuth(
+        `${baseUrl(orgId)}/policies/change-sets/${changeSetId}/promote`,
+        { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) },
+      );
+      return handleRes(res);
+    },
+  });
+}
+
+export function useDiscountPolicyPromotionStatus(orgId: string, changeSetId: string, enabled: boolean) {
+  return useQuery<PolicyPromotionStatus>({
+    queryKey: ["discount-policy-promotion", orgId, changeSetId],
+    queryFn: async () => {
+      const res = await fetchWithAuth(
+        `${baseUrl(orgId)}/policies/change-sets/${changeSetId}/promotion`,
+        { method: "GET" },
+      );
+      return handleRes<PolicyPromotionStatus>(res);
+    },
+    enabled: isUuid(orgId) && isUuid(changeSetId) && enabled,
   });
 }
 
