@@ -215,11 +215,11 @@ export default function DiscountAuthoritySettingsPage() {
         expected_version: changeSet.version,
       });
       setValidation(result);
-      toast[result.status === "VALID" ? "success" : "error"](
-        result.status === "VALID"
-          ? "Policy draft passed semantic validation"
-          : "Policy draft requires changes",
-      );
+      if (result.status === "VALID") {
+        toast.success("Policy draft passed semantic validation");
+      } else {
+        toast.error("Policy draft requires changes");
+      }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Policy validation failed");
     }
@@ -297,7 +297,7 @@ export default function DiscountAuthoritySettingsPage() {
               Resume existing draft
               <select
                 value={changeSet?.id ?? ""}
-                onChange={(event) => resumeDraft(event.target.value)}
+                onChange={(event) => event.target.value ? resumeDraft(event.target.value) : startNewDraft()}
                 className="h-10 w-full rounded-md border bg-background px-3 text-sm font-normal text-foreground"
               >
                 <option value="">Start a new draft</option>
