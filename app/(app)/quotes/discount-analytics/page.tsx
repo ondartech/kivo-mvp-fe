@@ -304,9 +304,10 @@ export default function DiscountAnalyticsPage() {
           <Card className="border-dashed">
             <CardContent className="p-4 text-xs text-muted-foreground">
               This report is commercial discount analytics, not a margin or Finance report.
-              Team and customer-segment breakdowns are not shown until their authoritative
-              IAM and CRM dimensions are available. Margin is unavailable without a verified
-              cost basis. Quote status mix: {Object.entries(data.status_counts)
+              Team grouping uses the pricing actor's effective-dated primary Team membership
+              at Quote snapshot capture. Customer-segment grouping remains unavailable because
+              no authoritative CRM segment model is present. Margin is unavailable without a
+              verified cost basis. Quote status mix: {Object.entries(data.status_counts)
                 .map(([status, count]) => `${status.toLowerCase()} ${count}`)
                 .join(" · ") || "none"}.
             </CardContent>
