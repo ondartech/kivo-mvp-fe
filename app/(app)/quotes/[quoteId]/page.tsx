@@ -234,7 +234,8 @@ export default function QuoteDetailPage() {
       !Number.isFinite(requested) ||
       requested < 0 ||
       requested >= Number(line.selected_unit_amount) ||
-      overrideReasonText.trim().length < 3
+      overrideReasonText.trim().length < 3 ||
+      overrideReasonCode.trim().length < 2
     ) {
       toast.error("Enter a lower unit price and a reason of at least three characters.");
       return;
@@ -529,6 +530,7 @@ export default function QuoteDetailPage() {
                         !overrideLineOrdinal ||
                         !requestedUnitAmount ||
                         overrideReasonText.trim().length < 3 ||
+                        overrideReasonCode.trim().length < 2 ||
                         proposePricingOverride.isPending
                       }
                       onClick={() => void handleProposeOverride()}
