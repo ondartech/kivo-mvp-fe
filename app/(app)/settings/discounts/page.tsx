@@ -84,6 +84,7 @@ export default function DiscountAuthoritySettingsPage() {
   const [effectiveFrom, setEffectiveFrom] = useState(() => new Date().toISOString().slice(0, 16));
   const [reviewerUserId, setReviewerUserId] = useState("");
   const [reviewAssignment, setReviewAssignment] = useState<PolicyReviewAssignment | null>(null);
+  const [reviewAssignmentId, setReviewAssignmentId] = useState("");
   const [reviewDecision, setReviewDecision] = useState<"ACCEPT" | "RETURN" | "REJECT">("ACCEPT");
   const [reviewRationale, setReviewRationale] = useState("");
   const [review, setReview] = useState<PolicyReview | null>(null);
@@ -119,14 +120,15 @@ export default function DiscountAuthoritySettingsPage() {
   const governanceStatus = useDiscountPolicyGovernanceStatus(
     orgId,
     changeSet?.id ?? "",
-    Boolean(changeSet && review?.id),
+    Boolean(changeSet),
   );
-  const castApprovalVote = useCastDiscountPolicyApprovalVote(orgId, review?.id ?? "");
+  const activeReviewId = review?.id ?? governanceStatus.data?.review.id ?? "";
+  const castApprovalVote = useCastDiscountPolicyApprovalVote(orgId, activeReviewId);
   const promoteChangeSet = usePromoteDiscountAuthorityChangeSet(orgId, changeSet?.id ?? "");
   const promotionStatus = useDiscountPolicyPromotionStatus(
     orgId,
     changeSet?.id ?? "",
-    promotionRequested,
+    promotionRequested || governanceStatus.data?.approval_status === "PROMOTED",
   );
 
   useEffect(() => {
@@ -211,6 +213,7 @@ export default function DiscountAuthoritySettingsPage() {
       setImpactAssessment(null);
       setConflictAssessment(null);
       setReviewAssignment(null);
+      setReviewAssignmentId("");
       setReview(null);
       setPromotionRequested(false);
       toast.success("Discount authority draft saved");
@@ -240,6 +243,7 @@ export default function DiscountAuthoritySettingsPage() {
     setImpactAssessment(null);
     setConflictAssessment(null);
     setReviewAssignment(null);
+    setReviewAssignmentId("");
     setReview(null);
     setPromotionRequested(false);
     setTitle(selected.title);
@@ -349,6 +353,7 @@ export default function DiscountAuthoritySettingsPage() {
         assigned_reviewer_user_id: reviewerUserId.trim(),
       });
       setReviewAssignment(result);
+      setReviewAssignmentId(result.id);
       toast.success("Policy reviewer assigned");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Reviewer assignment failed");
@@ -356,16 +361,17 @@ export default function DiscountAuthoritySettingsPage() {
   };
 
   const submitPolicyReview = async () => {
-    if (!changeSet || !reviewAssignment || reviewRationale.trim().length < 3) return;
+    if (!changeSet || !reviewAssignmentId.trim() || reviewRationale.trim().length < 3) return;
     try {
       const result = await submitReview.mutateAsync({
         expected_version: changeSet.version,
         effective_from: effectiveAtIso(),
-        assignment_id: reviewAssignment.id,
+        assignment_id: reviewAssignmentId.trim(),
         decision: reviewDecision,
         rationale: reviewRationale,
       });
       setReview(result);
+      await governanceStatus.refetch();
       toast.success("Policy review submitted");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Policy review failed");
@@ -373,7 +379,7 @@ export default function DiscountAuthoritySettingsPage() {
   };
 
   const submitApprovalVote = async () => {
-    if (!review || approvalRationale.trim().length < 3) return;
+    if (!activeReviewId || approvalRationale.trim().length < 3) return;
     try {
       await castApprovalVote.mutateAsync({
         vote: approvalVote,
@@ -387,11 +393,11 @@ export default function DiscountAuthoritySettingsPage() {
   };
 
   const promotePolicy = async () => {
-    if (!changeSet || !review || governanceStatus.data?.approval_status !== "APPROVED") return;
+    if (!changeSet || !activeReviewId || governanceStatus.data?.approval_status !== "APPROVED") return;
     try {
       await promoteChangeSet.mutateAsync({
         expected_version: changeSet.version,
-        review_id: review.id,
+        review_id: activeReviewId,
       });
       setPromotionRequested(true);
       toast.success("Policy promotion request submitted");
@@ -735,6 +741,15 @@ export default function DiscountAuthoritySettingsPage() {
             ) : null}
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="space-y-1 text-xs font-medium text-muted-foreground">
+                Reviewer assignment ID
+                <input
+                  value={reviewAssignmentId}
+                  onChange={(event) => setReviewAssignmentId(event.target.value)}
+                  className="h-10 w-full rounded-md border bg-background px-3 text-sm font-normal text-foreground"
+                  placeholder="Paste assignment ID to resume review"
+                />
+              </label>
+              <label className="space-y-1 text-xs font-medium text-muted-foreground">
                 Review decision
                 <select
                   value={reviewDecision}
@@ -758,14 +773,15 @@ export default function DiscountAuthoritySettingsPage() {
             </div>
             <Button
               variant="outline"
-              disabled={!reviewAssignment || reviewRationale.trim().length < 3 || submitReview.isPending}
+              disabled={!reviewAssignmentId.trim() || reviewRationale.trim().length < 3 || submitReview.isPending}
               onClick={() => void submitPolicyReview()}
             >
               {submitReview.isPending ? "Submitting…" : "5. Submit independent review"}
             </Button>
-            {review ? (
+            {activeReviewId ? (
               <div className="rounded-md border p-3 text-xs">
-                Review {review.id} · {review.decision} · approvals required {review.required_approvals}
+                Review {activeReviewId} · {governanceStatus.data?.review.decision ?? review?.decision ?? "submitted"}
+                {" · "}approvals required {governanceStatus.data?.approvals_required ?? review?.required_approvals ?? "—"}
               </div>
             ) : null}
             {governanceStatus.data ? (
