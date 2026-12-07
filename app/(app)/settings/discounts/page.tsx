@@ -284,7 +284,13 @@ export default function DiscountAuthoritySettingsPage() {
     }
   };
 
-  const effectiveAtIso = () => new Date(effectiveFrom).toISOString();
+  const effectiveAtIso = () => {
+    const parsed = new Date(effectiveFrom);
+    if (Number.isNaN(parsed.getTime())) {
+      throw new Error("Choose a valid policy effective date and time.");
+    }
+    return parsed.toISOString();
+  };
 
   const runStandardPolicySimulation = async () => {
     if (!changeSet || !validation || validation.status !== "VALID") return;
@@ -365,7 +371,7 @@ export default function DiscountAuthoritySettingsPage() {
     try {
       const result = await submitReview.mutateAsync({
         expected_version: changeSet.version,
-        effective_from: effectiveAtIso(),
+        effective_from: reviewAssignment?.effective_from ?? effectiveAtIso(),
         assignment_id: reviewAssignmentId.trim(),
         decision: reviewDecision,
         rationale: reviewRationale,
@@ -673,14 +679,14 @@ export default function DiscountAuthoritySettingsPage() {
               </Button>
               <Button
                 variant="outline"
-                disabled={!policySimulation || assessImpact.isPending}
+                disabled={policySimulation?.status !== "COMPLETED" || assessImpact.isPending}
                 onClick={() => void runImpactAssessment()}
               >
                 {assessImpact.isPending ? "Assessing…" : "2. Assess impact"}
               </Button>
               <Button
                 variant="outline"
-                disabled={!policySimulation || assessConflicts.isPending}
+                disabled={policySimulation?.status !== "COMPLETED" || assessConflicts.isPending}
                 onClick={() => void runConflictAssessment()}
               >
                 {assessConflicts.isPending ? "Checking…" : "3. Check conflicts"}
@@ -724,6 +730,8 @@ export default function DiscountAuthoritySettingsPage() {
                     !changeSet ||
                     !impactAssessment ||
                     !conflictAssessment ||
+                    impactAssessment.status === "BLOCKED" ||
+                    conflictAssessment.status === "BLOCKED" ||
                     !reviewerUserId.trim() ||
                     assignReviewer.isPending
                   }
