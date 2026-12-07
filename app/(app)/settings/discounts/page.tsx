@@ -15,9 +15,12 @@ import {
   useDiscountAuthorityChangeSets,
   useEditDiscountAuthorityChangeSet,
   useValidateDiscountAuthorityChangeSet,
+  useSimulateDiscountAuthorityChangeSet,
   type DiscountAuthorityConfiguration,
   type PolicyChangeSet,
   type PolicyValidation,
+  type DiscountAuthoritySimulationScenario,
+  type DiscountAuthoritySimulation,
 } from "@/features/policies/api";
 import { useActiveOrganizationId } from "@/hooks/use-active-organization";
 
@@ -46,9 +49,28 @@ export default function DiscountAuthoritySettingsPage() {
   const [reason, setReason] = useState("");
   const [changeSet, setChangeSet] = useState<PolicyChangeSet | null>(null);
   const [validation, setValidation] = useState<PolicyValidation | null>(null);
+  const [simulationText, setSimulationText] = useState(
+    pretty([
+      {
+        scenario_id: "sales-rep-standard",
+        label: "Sales rep requests an 8% concession",
+        actor_user_id: "00000000-0000-0000-0000-000000000000",
+        actor_roles: ["SALES_REP"],
+        discount_percent: "8",
+        discount_amount: "400",
+        currency: "NGN",
+        effective_at: "2026-12-07T10:00:00+00:00",
+      },
+    ]),
+  );
+  const [simulationResult, setSimulationResult] = useState<DiscountAuthoritySimulation | null>(null);
   const createChangeSet = useCreateDiscountAuthorityChangeSet(orgId);
   const editChangeSet = useEditDiscountAuthorityChangeSet(orgId, changeSet?.id ?? "");
   const validateChangeSet = useValidateDiscountAuthorityChangeSet(
+    orgId,
+    changeSet?.id ?? "",
+  );
+  const simulateChangeSet = useSimulateDiscountAuthorityChangeSet(
     orgId,
     changeSet?.id ?? "",
   );
@@ -130,6 +152,7 @@ export default function DiscountAuthoritySettingsPage() {
         setChangeSet(created);
       }
       setValidation(null);
+      setSimulationResult(null);
       toast.success("Discount authority draft saved");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not save policy draft");
@@ -152,6 +175,7 @@ export default function DiscountAuthoritySettingsPage() {
     }
     setChangeSet(selected);
     setValidation(null);
+    setSimulationResult(null);
     setTitle(selected.title);
     setReason(selected.reason);
     setConfigurationText(pretty(candidate.configuration_json));
@@ -160,9 +184,28 @@ export default function DiscountAuthoritySettingsPage() {
   const startNewDraft = () => {
     setChangeSet(null);
     setValidation(null);
+    setSimulationResult(null);
     setTitle("Discount authority update");
     setReason("");
     setConfigurationText(pretty(activeConfiguration?.configuration_json ?? DEFAULT_CONFIGURATION));
+  };
+
+  const runSimulation = async () => {
+    if (!changeSet) return;
+    try {
+      const scenarios = JSON.parse(simulationText) as DiscountAuthoritySimulationScenario[];
+      if (!Array.isArray(scenarios) || scenarios.length === 0) {
+        throw new Error("Provide at least one scenario in a JSON array.");
+      }
+      const result = await simulateChangeSet.mutateAsync({
+        expected_version: changeSet.version,
+        scenarios,
+      });
+      toast.success("Hypothetical scenarios evaluated");
+      setSimulationResult(result);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Scenario simulation failed");
+    }
   };
 
   const validateDraft = async () => {
@@ -353,6 +396,58 @@ export default function DiscountAuthoritySettingsPage() {
               )}
             </div>
           ) : null}
+          <div className="space-y-3 rounded-md border p-4">
+            <div>
+              <div className="text-sm font-semibold">Simulate seller scenarios</div>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Supply hypothetical actor and transaction facts. These scenarios
+                are not runtime authorization facts and do not create approvals.
+              </p>
+            </div>
+            <textarea
+              value={simulationText}
+              onChange={(event) => setSimulationText(event.target.value)}
+              spellCheck={false}
+              rows={12}
+              className="w-full rounded-md border bg-background p-3 font-mono text-xs leading-5 text-foreground"
+              aria-label="Discount authority simulation scenarios JSON"
+            />
+            <Button
+              variant="outline"
+              disabled={!changeSet || simulateChangeSet.isPending}
+              onClick={() => void runSimulation()}
+            >
+              {simulateChangeSet.isPending ? "Simulating…" : "Run hypothetical scenarios"}
+            </Button>
+            {simulationResult ? (
+              <div className="space-y-2">
+                <div className="text-xs text-muted-foreground">
+                  Candidate {simulationResult.candidate_configuration_hash.slice(0, 12)}… ·
+                  hypothetical only
+                </div>
+                {simulationResult.results.map((result) => (
+                  <div key={result.scenario_id} className="flex flex-wrap items-start justify-between gap-3 rounded-md border p-3">
+                    <div>
+                      <div className="text-sm font-medium">{result.label}</div>
+                      <p className="mt-1 text-xs text-muted-foreground">{result.reason}</p>
+                      {result.rule_id ? (
+                        <div className="mt-1 text-xs text-muted-foreground">Matched rule: {result.rule_id}</div>
+                      ) : null}
+                    </div>
+                    <Badge variant={
+                      result.outcome === "AUTHORIZED"
+                        ? "success"
+                        : result.outcome === "DENIED"
+                          ? "critical"
+                          : "warning"
+                    }>
+                      {result.outcome.replace(/_/g, " ")}
+                    </Badge>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+          </div>
           <div className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
             Saving and validating does not activate this policy. Promotion remains
             subject to the platform's policy review, approval and promotion controls;
