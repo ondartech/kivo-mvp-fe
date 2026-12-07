@@ -178,6 +178,48 @@ export type QuoteDiscountPreviewLine = {
   diagnostics: QuoteDiscountPreviewDiagnostic[];
 };
 
+export type PricingOverride = {
+  id: string;
+  pricing_trace_id: string;
+  trace_hash: string;
+  line_ordinal: number;
+  line_item_id: string;
+  line_variant_id: string | null;
+  currency: string;
+  basis_unit_amount: string;
+  requested_unit_amount: string;
+  requested_extended_amount: string;
+  discount_percent: string | null;
+  reason_code: string;
+  reason_text: string;
+  status: "PROPOSED" | "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "CANCELLED";
+  approval_required: boolean;
+  approval_policy_id: string | null;
+  approval_request_id: string | null;
+  version: number;
+  proposal_hash: string;
+  proposed_by_user_id: string;
+  decided_by_user_id: string | null;
+  decided_at: string | null;
+  effective: boolean;
+};
+
+export type QuotePricingSelection = {
+  id: string;
+  quote_id: string;
+  quote_version: number;
+  pricing_trace_id: string;
+  pricing_trace_hash: string;
+  selection_hash: string;
+  version: number;
+  selected_final_total: string;
+  selected_overrides: Array<{
+    pricing_override_id: string;
+    line_ordinal: number;
+    proposal_hash: string;
+  }>;
+};
+
 export type QuoteDiscountPreview = {
   quote_id: string;
   quote_version: number;
@@ -373,6 +415,121 @@ export function useQuoteDiscountPreview(
       return handleRes<QuoteDiscountPreview>(res);
     },
     enabled: isUuid(orgId) && isUuid(quoteId) && enabled,
+  });
+}
+
+export function useQuotePricingSelection(
+  orgId: string,
+  quoteId: string,
+  enabled = true,
+) {
+  return useQuery<QuotePricingSelection>({
+    queryKey: ["quote-pricing-selection", orgId, quoteId],
+    queryFn: async () => {
+      const res = await fetchWithAuth(
+        `${baseUrl(orgId)}/quotes/${quoteId}/pricing-selection`,
+        { method: "GET" },
+      );
+      return handleRes<QuotePricingSelection>(res);
+    },
+    enabled: isUuid(orgId) && isUuid(quoteId) && enabled,
+  });
+}
+
+export function useQuotePricingOverrides(
+  orgId: string,
+  traceId: string,
+  enabled = true,
+) {
+  return useQuery<{ data: PricingOverride[] }>({
+    queryKey: ["quote-pricing-overrides", orgId, traceId],
+    queryFn: async () => {
+      const res = await fetchWithAuth(
+        `${baseUrl(orgId)}/catalog/pricing/traces/${traceId}/overrides?limit=250`,
+        { method: "GET" },
+      );
+      return handleRes<{ data: PricingOverride[] }>(res);
+    },
+    enabled: isUuid(orgId) && isUuid(traceId) && enabled,
+  });
+}
+
+export function useProposeQuotePricingOverride(orgId: string) {
+  const client = useQueryClient();
+  return useMutation<
+    PricingOverride,
+    Error,
+    {
+      traceId: string;
+      lineOrdinal: number;
+      requestedUnitAmount: string;
+      reasonCode: string;
+      reasonText: string;
+      expectedItemId: string;
+      expectedVariantId: string | null;
+    }
+  >({
+    mutationFn: async (input) => {
+      const res = await fetchWithAuth(
+        `${baseUrl(orgId)}/catalog/pricing/traces/${input.traceId}/overrides`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Idempotency-Key": crypto.randomUUID(),
+          },
+          body: JSON.stringify({
+            line_ordinal: input.lineOrdinal,
+            requested_unit_amount: input.requestedUnitAmount,
+            reason_code: input.reasonCode,
+            reason_text: input.reasonText,
+            expected_item_id: input.expectedItemId,
+            expected_variant_id: input.expectedVariantId,
+          }),
+        },
+      );
+      return handleRes<PricingOverride>(res);
+    },
+    onSuccess: (result) => {
+      client.invalidateQueries({
+        queryKey: ["quote-pricing-overrides", orgId, result.pricing_trace_id],
+      });
+    },
+  });
+}
+
+export function useSetQuotePricingSelection(orgId: string, quoteId: string) {
+  const client = useQueryClient();
+  return useMutation<
+    QuotePricingSelection,
+    Error,
+    { traceId: string; overrideIds: string[]; expectedVersion: number }
+  >({
+    mutationFn: async (input) => {
+      const res = await fetchWithAuth(
+        `${baseUrl(orgId)}/quotes/${quoteId}/pricing-selection`,
+        {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+            "Idempotency-Key": crypto.randomUUID(),
+          },
+          body: JSON.stringify({
+            pricing_trace_id: input.traceId,
+            pricing_override_ids: input.overrideIds,
+            expected_version: input.expectedVersion,
+          }),
+        },
+      );
+      return handleRes<QuotePricingSelection>(res);
+    },
+    onSuccess: async () => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ["quote-pricing-selection", orgId, quoteId] }),
+        client.invalidateQueries({ queryKey: ["quote-discount-preview", orgId, quoteId] }),
+        client.invalidateQueries({ queryKey: ["quote", orgId, quoteId] }),
+      ]);
+    },
   });
 }
 
