@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 
 import { EmptyState, ErrorState } from "@/components/kivo/empty-state";
@@ -95,6 +96,11 @@ export default function DiscountAnalyticsPage() {
         eyebrow="Commercial performance"
         title="Discount analytics"
         description="Measure configured discounts and approved seller concessions against verified Quote pricing evidence."
+        actions={
+          <Button variant="outline" asChild>
+            <Link href="/app/settings/discounts">Discount authority</Link>
+          </Button>
+        }
       />
 
       <Card>
