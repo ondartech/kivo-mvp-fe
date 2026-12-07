@@ -373,6 +373,7 @@ export function useDiscountPolicyGovernanceStatus(orgId: string, changeSetId: st
       return handleRes<PolicyGovernanceStatus>(res);
     },
     enabled: isUuid(orgId) && isUuid(changeSetId) && enabled,
+    retry: false,
   });
 }
 
@@ -388,7 +389,7 @@ export function useCastDiscountPolicyApprovalVote(orgId: string, reviewId: strin
         `${baseUrl(orgId)}/policies/change-reviews/${reviewId}/approval-votes`,
         { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) },
       );
-      return handleRes(res);
+      return handleRes<{ id: string; vote: "APPROVE" | "REJECT" }>(res);
     },
     onSuccess: () => {
       client.invalidateQueries({ queryKey: ["discount-policy-governance", orgId] });
@@ -407,7 +408,7 @@ export function usePromoteDiscountAuthorityChangeSet(orgId: string, changeSetId:
         `${baseUrl(orgId)}/policies/change-sets/${changeSetId}/promote`,
         { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) },
       );
-      return handleRes(res);
+      return handleRes<{ id: string; status: "SCHEDULED" | "ACTIVATED" | "CANCELLED" | "FAILED" }>(res);
     },
   });
 }
