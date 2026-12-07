@@ -56,6 +56,7 @@ export type Quote = {
   tax_total: string;
   charge_total: string;
   grand_total: string;
+  pricing_authority_hash?: string | null;
   notes: string | null;
   terms: string | null;
   converted_invoice_id: string | null;
@@ -118,6 +119,163 @@ export type QuoteCalculatePreview = {
     tax_amount: string;
     line_total: string;
   }>;
+};
+
+export type QuoteDiscountPreviewAdjustment = {
+  adjustment_id: string;
+  adjustment_version: number;
+  pricing_agreement_id: string;
+  pricing_agreement_version: number;
+  code: string;
+  offer_id: string | null;
+  offer_component_id: string | null;
+  adjustment_type: "PERCENT_DISCOUNT" | "FIXED_UNIT_DISCOUNT";
+  application_stage: "PRE_PRICE" | "POST_PRICE_DISCOUNT";
+  value: string;
+  currency: string | null;
+  basis_unit_amount: string;
+  delta_unit_amount: string;
+  result_unit_amount: string;
+};
+
+export type QuoteDiscountPreviewDiagnostic = {
+  adjustment_id: string;
+  adjustment_version: number;
+  pricing_agreement_id: string;
+  pricing_agreement_version: number;
+  code: string;
+  target_type: "ALL_LINES" | "ITEM" | "ITEM_VARIANT" | "OFFER_COMPONENT";
+  stacking_mode: "STACK" | "EXCLUSIVE";
+  stacking_key: string | null;
+  application_stage: "PRE_PRICE" | "POST_PRICE_DISCOUNT";
+  decision:
+    | "APPLIED"
+    | "APPLIED_THEN_MODIFIED"
+    | "EXCLUSIVE_SUPERSEDED"
+    | "NOT_MATCHED";
+  reason: string;
+};
+
+export type QuoteDiscountPreviewLine = {
+  line_ordinal: number;
+  source_line_ordinal: number | null;
+  tier_slice_ordinal: number | null;
+  item_id: string;
+  variant_id: string | null;
+  quantity: string;
+  list_unit_amount: string;
+  configured_unit_amount: string;
+  selected_unit_amount: string;
+  list_extended_amount: string;
+  configured_extended_amount: string;
+  selected_extended_amount: string;
+  configured_discount_amount: string;
+  discretionary_concession_amount: string;
+  net_discount_amount: string;
+  pricing_source: "TRACE" | "OVERRIDE";
+  pricing_override_id: string | null;
+  adjustments: QuoteDiscountPreviewAdjustment[];
+  diagnostics: QuoteDiscountPreviewDiagnostic[];
+};
+
+export type PricingOverride = {
+  id: string;
+  pricing_trace_id: string;
+  trace_hash: string;
+  line_ordinal: number;
+  line_item_id: string;
+  line_variant_id: string | null;
+  currency: string;
+  basis_unit_amount: string;
+  requested_unit_amount: string;
+  requested_extended_amount: string;
+  discount_percent: string | null;
+  reason_code: string;
+  reason_text: string;
+  status: "PROPOSED" | "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "CANCELLED";
+  approval_required: boolean;
+  approval_policy_id: string | null;
+  approval_request_id: string | null;
+  version: number;
+  proposal_hash: string;
+  proposed_by_user_id: string;
+  decided_by_user_id: string | null;
+  decided_at: string | null;
+  effective: boolean;
+};
+
+export type QuotePricingSelection = {
+  id: string;
+  quote_id: string;
+  quote_version: number;
+  pricing_trace_id: string;
+  pricing_trace_hash: string;
+  selection_hash: string;
+  version: number;
+  selected_final_total: string;
+  selected_overrides: Array<{
+    pricing_override_id: string;
+    line_ordinal: number;
+    proposal_hash: string;
+  }>;
+  effective_lines: Array<{
+    line_ordinal: number;
+    selection_id: string | null;
+    item_id: string;
+    variant_id: string | null;
+  }>;
+};
+
+export type QuoteDiscountPreview = {
+  quote_id: string;
+  quote_version: number;
+  currency: string;
+  pricing_trace_id: string;
+  pricing_trace_hash: string;
+  pricing_selection_hash: string;
+  list_total: string;
+  configured_total: string;
+  selected_total: string;
+  configured_discount_amount: string;
+  discretionary_concession_amount: string;
+  net_discount_amount: string;
+  net_discount_percent: string;
+  lines: QuoteDiscountPreviewLine[];
+};
+
+export type DiscountAnalyticsGroup = {
+  key: string;
+  label: string;
+  currency: string;
+  quote_count: number;
+  list_total: string;
+  configured_total: string;
+  selected_total: string;
+  configured_discount_amount: string;
+  discretionary_concession_amount: string;
+  net_discount_amount: string;
+  override_count: number;
+};
+
+export type DiscountAnalytics = {
+  organization_id: string;
+  currency: string;
+  from_date: string;
+  to_date: string;
+  group_by: "BRANCH" | "PRICING_ACTOR" | "CUSTOMER" | "PRODUCT" | "CHANNEL" | "MONTH";
+  data_as_of: string;
+  snapshot_count: number;
+  quote_count: number;
+  status_counts: Record<string, number>;
+  list_total: string;
+  configured_total: string;
+  selected_total: string;
+  configured_discount_amount: string;
+  discretionary_concession_amount: string;
+  net_discount_amount: string;
+  net_discount_percent: string;
+  override_count: number;
+  groups: DiscountAnalyticsGroup[];
 };
 
 export type QuoteHistory = {
@@ -205,6 +363,181 @@ export function useQuote(orgId: string, quoteId: string) {
       return handleRes<Quote>(res);
     },
     enabled: isUuid(orgId) && isUuid(quoteId),
+  });
+}
+
+export function useDiscountAnalytics(
+  orgId: string,
+  input: {
+    currency: string;
+    fromDate: string;
+    toDate: string;
+    groupBy: DiscountAnalytics["group_by"];
+    branchId?: string | null;
+  },
+  enabled = true,
+) {
+  const params = new URLSearchParams({
+    currency: input.currency,
+    from_date: input.fromDate,
+    to_date: input.toDate,
+    group_by: input.groupBy,
+  });
+  if (input.branchId) params.set("branch_id", input.branchId);
+
+  return useQuery<DiscountAnalytics>({
+    queryKey: [
+      "discount-analytics",
+      orgId,
+      input.currency,
+      input.fromDate,
+      input.toDate,
+      input.groupBy,
+      input.branchId ?? null,
+    ],
+    queryFn: async () => {
+      const res = await fetchWithAuth(
+        `${baseUrl(orgId)}/quotes/discount-analytics?${params.toString()}`,
+        { method: "GET" },
+      );
+      return handleRes<DiscountAnalytics>(res);
+    },
+    enabled: isUuid(orgId) && enabled && Boolean(input.currency && input.fromDate && input.toDate),
+  });
+}
+
+export function useQuoteDiscountPreview(
+  orgId: string,
+  quoteId: string,
+  enabled = true,
+) {
+  return useQuery<QuoteDiscountPreview>({
+    queryKey: ["quote-discount-preview", orgId, quoteId],
+    queryFn: async () => {
+      const res = await fetchWithAuth(
+        `${baseUrl(orgId)}/quotes/${quoteId}/discount-preview`,
+        { method: "GET" },
+      );
+      return handleRes<QuoteDiscountPreview>(res);
+    },
+    enabled: isUuid(orgId) && isUuid(quoteId) && enabled,
+  });
+}
+
+export function useQuotePricingSelection(
+  orgId: string,
+  quoteId: string,
+  enabled = true,
+) {
+  return useQuery<QuotePricingSelection>({
+    queryKey: ["quote-pricing-selection", orgId, quoteId],
+    queryFn: async () => {
+      const res = await fetchWithAuth(
+        `${baseUrl(orgId)}/quotes/${quoteId}/pricing-selection`,
+        { method: "GET" },
+      );
+      return handleRes<QuotePricingSelection>(res);
+    },
+    enabled: isUuid(orgId) && isUuid(quoteId) && enabled,
+  });
+}
+
+export function useQuotePricingOverrides(
+  orgId: string,
+  traceId: string,
+  enabled = true,
+) {
+  return useQuery<{ data: PricingOverride[] }>({
+    queryKey: ["quote-pricing-overrides", orgId, traceId],
+    queryFn: async () => {
+      const res = await fetchWithAuth(
+        `${baseUrl(orgId)}/catalog/pricing/traces/${traceId}/overrides?limit=250`,
+        { method: "GET" },
+      );
+      return handleRes<{ data: PricingOverride[] }>(res);
+    },
+    enabled: isUuid(orgId) && isUuid(traceId) && enabled,
+  });
+}
+
+export function useProposeQuotePricingOverride(orgId: string) {
+  const client = useQueryClient();
+  return useMutation<
+    PricingOverride,
+    Error,
+    {
+      traceId: string;
+      lineOrdinal: number;
+      requestedUnitAmount: string;
+      reasonCode: string;
+      reasonText: string;
+      expectedItemId: string;
+      expectedVariantId: string | null;
+      expectedSelectionId: string | null;
+    }
+  >({
+    mutationFn: async (input) => {
+      const res = await fetchWithAuth(
+        `${baseUrl(orgId)}/catalog/pricing/traces/${input.traceId}/overrides`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Idempotency-Key": crypto.randomUUID(),
+          },
+          body: JSON.stringify({
+            line_ordinal: input.lineOrdinal,
+            requested_unit_amount: input.requestedUnitAmount,
+            reason_code: input.reasonCode,
+            reason_text: input.reasonText,
+            expected_item_id: input.expectedItemId,
+            expected_variant_id: input.expectedVariantId,
+            expected_selection_id: input.expectedSelectionId,
+          }),
+        },
+      );
+      return handleRes<PricingOverride>(res);
+    },
+    onSuccess: (result) => {
+      client.invalidateQueries({
+        queryKey: ["quote-pricing-overrides", orgId, result.pricing_trace_id],
+      });
+    },
+  });
+}
+
+export function useSetQuotePricingSelection(orgId: string, quoteId: string) {
+  const client = useQueryClient();
+  return useMutation<
+    QuotePricingSelection,
+    Error,
+    { traceId: string; overrideIds: string[]; expectedVersion: number }
+  >({
+    mutationFn: async (input) => {
+      const res = await fetchWithAuth(
+        `${baseUrl(orgId)}/quotes/${quoteId}/pricing-selection`,
+        {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+            "Idempotency-Key": crypto.randomUUID(),
+          },
+          body: JSON.stringify({
+            pricing_trace_id: input.traceId,
+            pricing_override_ids: input.overrideIds,
+            expected_version: input.expectedVersion,
+          }),
+        },
+      );
+      return handleRes<QuotePricingSelection>(res);
+    },
+    onSuccess: async () => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ["quote-pricing-selection", orgId, quoteId] }),
+        client.invalidateQueries({ queryKey: ["quote-discount-preview", orgId, quoteId] }),
+        client.invalidateQueries({ queryKey: ["quote", orgId, quoteId] }),
+      ]);
+    },
   });
 }
 

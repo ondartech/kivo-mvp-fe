@@ -121,9 +121,14 @@ export default function QuotesPage() {
               : "Organization-wide Quote view across authorized Branches."
         }
         actions={
-          <Button asChild>
-            <Link href="/app/quotes/new">Create quote</Link>
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" asChild>
+              <Link href="/app/quotes/discount-analytics">Discount analytics</Link>
+            </Button>
+            <Button asChild>
+              <Link href="/app/quotes/new">Create quote</Link>
+            </Button>
+          </div>
         }
       />
 
