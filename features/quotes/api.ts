@@ -56,7 +56,7 @@ export type Quote = {
   tax_total: string;
   charge_total: string;
   grand_total: string;
-  pricing_authority_hash: string | null;
+  pricing_authority_hash?: string | null;
   notes: string | null;
   terms: string | null;
   converted_invoice_id: string | null;
@@ -193,6 +193,41 @@ export type QuoteDiscountPreview = {
   lines: QuoteDiscountPreviewLine[];
 };
 
+export type DiscountAnalyticsGroup = {
+  key: string;
+  label: string;
+  currency: string;
+  quote_count: number;
+  list_total: string;
+  configured_total: string;
+  selected_total: string;
+  configured_discount_amount: string;
+  discretionary_concession_amount: string;
+  net_discount_amount: string;
+  override_count: number;
+};
+
+export type DiscountAnalytics = {
+  organization_id: string;
+  currency: string;
+  from_date: string;
+  to_date: string;
+  group_by: "BRANCH" | "SELLER" | "CUSTOMER" | "PRODUCT" | "CHANNEL" | "MONTH";
+  data_as_of: string;
+  snapshot_count: number;
+  quote_count: number;
+  status_counts: Record<string, number>;
+  list_total: string;
+  configured_total: string;
+  selected_total: string;
+  configured_discount_amount: string;
+  discretionary_concession_amount: string;
+  net_discount_amount: string;
+  net_discount_percent: string;
+  override_count: number;
+  groups: DiscountAnalyticsGroup[];
+};
+
 export type QuoteHistory = {
   quote_id: string;
   quote_number: string;
@@ -278,6 +313,46 @@ export function useQuote(orgId: string, quoteId: string) {
       return handleRes<Quote>(res);
     },
     enabled: isUuid(orgId) && isUuid(quoteId),
+  });
+}
+
+export function useDiscountAnalytics(
+  orgId: string,
+  input: {
+    currency: string;
+    fromDate: string;
+    toDate: string;
+    groupBy: DiscountAnalytics["group_by"];
+    branchId?: string | null;
+  },
+  enabled = true,
+) {
+  const params = new URLSearchParams({
+    currency: input.currency,
+    from_date: input.fromDate,
+    to_date: input.toDate,
+    group_by: input.groupBy,
+  });
+  if (input.branchId) params.set("branch_id", input.branchId);
+
+  return useQuery<DiscountAnalytics>({
+    queryKey: [
+      "discount-analytics",
+      orgId,
+      input.currency,
+      input.fromDate,
+      input.toDate,
+      input.groupBy,
+      input.branchId ?? null,
+    ],
+    queryFn: async () => {
+      const res = await fetchWithAuth(
+        `${baseUrl(orgId)}/quotes/discount-analytics?${params.toString()}`,
+        { method: "GET" },
+      );
+      return handleRes<DiscountAnalytics>(res);
+    },
+    enabled: isUuid(orgId) && enabled && Boolean(input.currency && input.fromDate && input.toDate),
   });
 }
 
