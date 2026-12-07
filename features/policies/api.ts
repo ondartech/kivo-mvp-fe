@@ -417,6 +417,7 @@ export function useCastDiscountPolicyApprovalVote(orgId: string, reviewId: strin
 }
 
 export function usePromoteDiscountAuthorityChangeSet(orgId: string, changeSetId: string) {
+  const client = useQueryClient();
   return useMutation<
     { id: string; status: "SCHEDULED" | "ACTIVATED" | "CANCELLED" | "FAILED" },
     Error,
@@ -428,6 +429,12 @@ export function usePromoteDiscountAuthorityChangeSet(orgId: string, changeSetId:
         { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) },
       );
       return handleRes<{ id: string; status: "SCHEDULED" | "ACTIVATED" | "CANCELLED" | "FAILED" }>(res);
+    },
+    onSuccess: async () => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ["discount-policy-promotion", orgId, changeSetId] }),
+        client.invalidateQueries({ queryKey: ["discount-policy-governance", orgId, changeSetId] }),
+      ]);
     },
   });
 }
