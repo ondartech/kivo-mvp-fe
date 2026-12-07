@@ -127,6 +127,8 @@ export type QuoteDiscountPreviewAdjustment = {
   pricing_agreement_id: string;
   pricing_agreement_version: number;
   code: string;
+  offer_id: string | null;
+  offer_component_id: string | null;
   adjustment_type: "PERCENT_DISCOUNT" | "FIXED_UNIT_DISCOUNT";
   application_stage: "PRE_PRICE" | "POST_PRICE_DISCOUNT";
   value: string;
