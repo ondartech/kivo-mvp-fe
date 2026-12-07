@@ -63,6 +63,43 @@ export type PolicyChangeSet = {
   base_configuration_hash: string | null;
 };
 
+export type DiscountAuthoritySimulationScenario = {
+  scenario_id: string;
+  label: string;
+  actor_user_id: string;
+  actor_roles?: string[];
+  branch_id?: string | null;
+  customer_party_id?: string | null;
+  customer_segment_ids?: string[];
+  item_id?: string | null;
+  variant_id?: string | null;
+  offer_id?: string | null;
+  sales_channel?: string | null;
+  discount_percent: string;
+  discount_amount: string;
+  currency: string;
+  effective_at: string;
+};
+
+export type DiscountAuthoritySimulation = {
+  change_set_id: string;
+  change_set_version: number;
+  candidate_configuration_id: string;
+  candidate_configuration_hash: string;
+  policy_key: "COMMERCIAL.DISCOUNT_AUTHORITY";
+  hypothetical: true;
+  results: Array<{
+    scenario_id: string;
+    label: string;
+    outcome: "AUTHORIZED" | "REQUIRE_APPROVAL" | "DENIED";
+    rule_id: string | null;
+    reason: string;
+    maximum_discount_percent: string | null;
+    maximum_discount_amount: string | null;
+    currency: string | null;
+  }>;
+};
+
 export type PolicyValidation = {
   id: string;
   status: "VALID" | "INVALID" | "STALE_BASE";
@@ -174,6 +211,26 @@ export function useEditDiscountAuthorityChangeSet(orgId: string, changeSetId: st
     onSuccess: () => {
       client.invalidateQueries({ queryKey: ["discount-authority-change-sets", orgId] });
       client.invalidateQueries({ queryKey: ["discount-authority-configurations", orgId] });
+    },
+  });
+}
+
+export function useSimulateDiscountAuthorityChangeSet(orgId: string, changeSetId: string) {
+  return useMutation<
+    DiscountAuthoritySimulation,
+    Error,
+    { expected_version: number; scenarios: DiscountAuthoritySimulationScenario[] }
+  >({
+    mutationFn: async (input) => {
+      const res = await fetchWithAuth(
+        `${baseUrl(orgId)}/policies/change-sets/${changeSetId}/discount-authority-simulation`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(input),
+        },
+      );
+      return handleRes<DiscountAuthoritySimulation>(res);
     },
   });
 }
