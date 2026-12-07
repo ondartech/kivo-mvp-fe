@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { EmptyState, ErrorState } from "@/components/kivo/empty-state";
@@ -28,6 +28,10 @@ import {
   useQuoteDiscountPreview,
   useQuoteHistory,
   useSendQuote,
+  useQuotePricingSelection,
+  useQuotePricingOverrides,
+  useProposeQuotePricingOverride,
+  useSetQuotePricingSelection,
 } from "@/features/quotes/api";
 import { useTaxCodes } from "@/features/tax/api";
 import { findTaxCode } from "@/features/tax/document";
@@ -73,6 +77,23 @@ export default function QuoteDetailPage() {
     quoteId,
     Boolean(quote.data?.pricing_authority_hash),
   );
+  const pricingSelection = useQuotePricingSelection(
+    orgId,
+    quoteId,
+    Boolean(discountPreview.data),
+  );
+  const pricingOverrides = useQuotePricingOverrides(
+    orgId,
+    discountPreview.data?.pricing_trace_id ?? "",
+    Boolean(discountPreview.data),
+  );
+  const proposePricingOverride = useProposeQuotePricingOverride(orgId);
+  const setPricingSelection = useSetQuotePricingSelection(orgId, quoteId);
+  const [overrideLineOrdinal, setOverrideLineOrdinal] = useState("");
+  const [requestedUnitAmount, setRequestedUnitAmount] = useState("");
+  const [overrideReasonCode, setOverrideReasonCode] = useState("DISCOUNT_REQUEST");
+  const [overrideReasonText, setOverrideReasonText] = useState("");
+  const [selectedOverrideIds, setSelectedOverrideIds] = useState<string[]>([]);
   const branchAccess = useOperatingBranches(orgId);
   const taxCodes = useTaxCodes(orgId);
 
@@ -88,6 +109,14 @@ export default function QuoteDetailPage() {
   const convertQuote = useConvertQuoteToInvoice(orgId, quoteId);
   const sendKey = useRef<string | null>(null);
   const convertKey = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (pricingSelection.data) {
+      setSelectedOverrideIds(
+        pricingSelection.data.selected_overrides.map((item) => item.pricing_override_id),
+      );
+    }
+  }, [pricingSelection.data]);
 
   const branchById = useMemo(
     () =>
@@ -188,6 +217,76 @@ export default function QuoteDetailPage() {
       toast.error(quoteActionErrorMessage(error));
     }
   };
+
+  const handleProposeOverride = async () => {
+    const preview = discountPreview.data;
+    const selection = pricingSelection.data;
+    const lineOrdinal = Number(overrideLineOrdinal);
+    const line = preview?.lines.find((item) => item.line_ordinal === lineOrdinal);
+    const selectedLine = selection?.effective_lines.find(
+      (item) => item.line_ordinal === lineOrdinal,
+    );
+    const requested = Number(requestedUnitAmount);
+    if (
+      !preview ||
+      !selection ||
+      !line ||
+      !Number.isFinite(requested) ||
+      requested < 0 ||
+      requested >= Number(line.selected_unit_amount) ||
+      overrideReasonText.trim().length < 3
+    ) {
+      toast.error("Enter a lower unit price and a reason of at least three characters.");
+      return;
+    }
+    try {
+      const result = await proposePricingOverride.mutateAsync({
+        traceId: preview.pricing_trace_id,
+        lineOrdinal,
+        requestedUnitAmount: requestedUnitAmount.trim(),
+        reasonCode: overrideReasonCode.trim().toUpperCase(),
+        reasonText: overrideReasonText.trim(),
+        expectedItemId: line.item_id,
+        expectedVariantId: line.variant_id,
+        expectedSelectionId: selectedLine?.selection_id ?? null,
+      });
+      await pricingOverrides.refetch();
+      setRequestedUnitAmount("");
+      setOverrideReasonText("");
+      toast.success(
+        result.status === "APPROVED"
+          ? "Discount concession approved and ready for explicit selection"
+          : "Discount concession submitted for approval",
+      );
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not propose discount");
+    }
+  };
+
+  const handleApplySelectedOverrides = async () => {
+    const preview = discountPreview.data;
+    const selection = pricingSelection.data;
+    if (!preview || !selection || record.status !== "DRAFT") return;
+    try {
+      await setPricingSelection.mutateAsync({
+        traceId: preview.pricing_trace_id,
+        overrideIds: selectedOverrideIds,
+        expectedVersion: selection.version,
+      });
+      toast.success("Quote pricing selection updated");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not update Quote pricing");
+    }
+  };
+
+  const selectedIdsChanged = Boolean(
+    pricingSelection.data &&
+      [...selectedOverrideIds].sort().join("|") !==
+        pricingSelection.data.selected_overrides
+          .map((item) => item.pricing_override_id)
+          .sort()
+          .join("|"),
+  );
 
   return (
     <div className="space-y-6">
@@ -359,6 +458,146 @@ export default function QuoteDetailPage() {
                     </span>
                   </div>
                 </div>
+                {record.status === "DRAFT" ? (
+                  <div className="space-y-4 rounded-md border p-4">
+                    <div>
+                      <div className="text-sm font-semibold">Discretionary line concessions</div>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        Request a lower unit price against the immutable selected trace. The server evaluates seller authority and canonical approval policy. Approved concessions are not applied until explicitly selected below.
+                      </p>
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <label className="space-y-1 text-xs font-medium text-muted-foreground">
+                        Pricing line
+                        <select
+                          value={overrideLineOrdinal}
+                          onChange={(event) => {
+                            const next = event.target.value;
+                            setOverrideLineOrdinal(next);
+                            const line = discountPreview.data?.lines.find(
+                              (item) => item.line_ordinal === Number(next),
+                            );
+                            setRequestedUnitAmount(line?.selected_unit_amount ?? "");
+                          }}
+                          className="h-10 w-full rounded-md border bg-background px-3 text-sm font-normal text-foreground"
+                        >
+                          <option value="">Choose a line</option>
+                          {discountPreview.data.lines.map((line) => (
+                            <option key={line.line_ordinal} value={line.line_ordinal}>
+                              Line {line.line_ordinal + 1} · {formatMoney(line.selected_unit_amount, record.currency)} / unit
+                              {line.tier_slice_ordinal !== null ? ` · tier slice ${line.tier_slice_ordinal + 1}` : ""}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="space-y-1 text-xs font-medium text-muted-foreground">
+                        Requested unit price
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.000001"
+                          value={requestedUnitAmount}
+                          onChange={(event) => setRequestedUnitAmount(event.target.value)}
+                          className="h-10 w-full rounded-md border bg-background px-3 text-sm font-normal text-foreground"
+                          placeholder="Enter lower unit price"
+                        />
+                      </label>
+                      <label className="space-y-1 text-xs font-medium text-muted-foreground">
+                        Reason code
+                        <input
+                          value={overrideReasonCode}
+                          onChange={(event) => setOverrideReasonCode(event.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, "_"))}
+                          maxLength={64}
+                          className="h-10 w-full rounded-md border bg-background px-3 text-sm font-normal text-foreground"
+                        />
+                      </label>
+                      <label className="space-y-1 text-xs font-medium text-muted-foreground sm:col-span-2">
+                        Business justification
+                        <textarea
+                          value={overrideReasonText}
+                          onChange={(event) => setOverrideReasonText(event.target.value)}
+                          rows={2}
+                          maxLength={2000}
+                          className="w-full rounded-md border bg-background p-3 text-sm font-normal text-foreground"
+                          placeholder="Explain why this customer concession is being requested"
+                        />
+                      </label>
+                    </div>
+                    <Button
+                      variant="outline"
+                      disabled={
+                        !overrideLineOrdinal ||
+                        !requestedUnitAmount ||
+                        overrideReasonText.trim().length < 3 ||
+                        proposePricingOverride.isPending
+                      }
+                      onClick={() => void handleProposeOverride()}
+                    >
+                      {proposePricingOverride.isPending ? "Submitting…" : "Request discount concession"}
+                    </Button>
+                    <div className="space-y-2">
+                      <div className="text-xs font-semibold">Existing concessions on this trace</div>
+                      {pricingOverrides.isLoading ? (
+                        <Skeleton className="h-16 w-full" />
+                      ) : pricingOverrides.isError ? (
+                        <div className="text-xs text-muted-foreground">
+                          Concession records could not be loaded.
+                          <Button size="sm" variant="ghost" onClick={() => void pricingOverrides.refetch()}>Retry</Button>
+                        </div>
+                      ) : (pricingOverrides.data?.data ?? []).length ? (
+                        (pricingOverrides.data?.data ?? []).map((override) => (
+                          <label key={override.id} className="flex items-start gap-3 rounded-md border p-3 text-xs">
+                            <input
+                              type="checkbox"
+                              checked={selectedOverrideIds.includes(override.id)}
+                              disabled={override.status !== "APPROVED" || !override.effective}
+                              onChange={(event) => setSelectedOverrideIds((current) =>
+                                event.target.checked
+                                  ? [...current, override.id]
+                                  : current.filter((id) => id !== override.id),
+                              )}
+                              className="mt-0.5"
+                            />
+                            <span className="min-w-0 flex-1">
+                              <span className="flex flex-wrap items-center gap-2 font-medium">
+                                Line {override.line_ordinal + 1}
+                                <Badge variant={
+                                  override.status === "APPROVED" ? "success" :
+                                    override.status === "REJECTED" || override.status === "CANCELLED" ? "critical" : "warning"
+                                }>
+                                  {humanize(override.status)}
+                                </Badge>
+                                {override.approval_required ? <span className="text-muted-foreground">Approval required</span> : null}
+                              </span>
+                              <span className="mt-1 block text-muted-foreground">
+                                {formatMoney(override.basis_unit_amount, override.currency)} → {formatMoney(override.requested_unit_amount, override.currency)} / unit
+                                {" · "}{override.reason_code}: {override.reason_text}
+                              </span>
+                              {override.approval_request_id ? (
+                                <span className="mt-1 block text-muted-foreground">
+                                  Approval request {shortId(override.approval_request_id)}
+                                </span>
+                              ) : null}
+                            </span>
+                          </label>
+                        ))
+                      ) : (
+                        <p className="text-xs text-muted-foreground">No discretionary concessions have been proposed for this pricing trace.</p>
+                      )}
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs text-muted-foreground">
+                          Only approved, effective concessions can be selected. Selection is versioned and re-materializes the draft Quote.
+                        </span>
+                        <Button
+                          disabled={!selectedIdsChanged || !pricingSelection.data || setPricingSelection.isPending}
+                          onClick={() => void handleApplySelectedOverrides()}
+                        >
+                          {setPricingSelection.isPending ? "Applying…" : "Apply selected concessions"}
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                ) : null}
                 <div className="overflow-hidden rounded-md border">
                   <Table>
                     <TableHeader>
