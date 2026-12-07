@@ -128,7 +128,9 @@ export default function DiscountAuthoritySettingsPage() {
   const promotionStatus = useDiscountPolicyPromotionStatus(
     orgId,
     changeSet?.id ?? "",
-    promotionRequested || governanceStatus.data?.approval_status === "PROMOTED",
+    promotionRequested ||
+      governanceStatus.data?.approval_status === "APPROVED" ||
+      governanceStatus.data?.approval_status === "PROMOTED",
   );
 
   useEffect(() => {
