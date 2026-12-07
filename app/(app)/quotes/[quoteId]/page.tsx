@@ -538,7 +538,12 @@ export default function QuoteDetailPage() {
                       {proposePricingOverride.isPending ? "Submitting…" : "Request discount concession"}
                     </Button>
                     <div className="space-y-2">
-                      <div className="text-xs font-semibold">Existing concessions on this trace</div>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-xs font-semibold">Existing concessions on this trace</div>
+                        <Button size="sm" variant="ghost" onClick={() => void pricingOverrides.refetch()} disabled={pricingOverrides.isFetching}>
+                          {pricingOverrides.isFetching ? "Refreshing…" : "Refresh statuses"}
+                        </Button>
+                      </div>
                       {pricingOverrides.isLoading ? (
                         <Skeleton className="h-16 w-full" />
                       ) : pricingOverrides.isError ? (
@@ -578,6 +583,12 @@ export default function QuoteDetailPage() {
                               {override.approval_request_id ? (
                                 <span className="mt-1 block text-muted-foreground">
                                   Approval request {shortId(override.approval_request_id)}
+                                </span>
+                              ) : null}
+                              {override.decided_by_user_id ? (
+                                <span className="mt-1 block text-muted-foreground">
+                                  Decided by {shortId(override.decided_by_user_id)}
+                                  {override.decided_at ? ` · ${formatTimestamp(override.decided_at)}` : ""}
                                 </span>
                               ) : null}
                             </span>
