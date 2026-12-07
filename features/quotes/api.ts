@@ -262,7 +262,7 @@ export type DiscountAnalytics = {
   currency: string;
   from_date: string;
   to_date: string;
-  group_by: "BRANCH" | "PRICING_ACTOR" | "CUSTOMER" | "PRODUCT" | "CHANNEL" | "MONTH";
+  group_by: "BRANCH" | "PRICING_ACTOR" | "TEAM" | "CUSTOMER" | "PRODUCT" | "CHANNEL" | "MONTH";
   data_as_of: string;
   snapshot_count: number;
   quote_count: number;
