@@ -48,7 +48,9 @@ function QueueTable({
           <p className="mt-1 text-xs text-muted-foreground">{description}</p>
         </div>
         {rows.length === 0 ? (
-          <div className="rounded-md border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
+          <div
+            className="rounded-md border border-dashed px-4 py-6 text-center text-sm text-muted-foreground"
+          >
             {empty}
           </div>
         ) : (
@@ -68,8 +70,13 @@ function QueueTable({
                 {rows.map((row) => (
                   <TableRow key={row.record_id}>
                     <TableCell>
-                      <div className="font-medium">{row.record_type === "LINE_OVERRIDE" ? "Line override" : "Package concession"}</div>
-                      <div className="max-w-44 truncate text-xs text-muted-foreground" title={row.record_id}>
+                      <div className="font-medium">
+                        {row.record_type === "LINE_OVERRIDE" ? "Line override" : "Package concession"}
+                      </div>
+                      <div
+                        className="max-w-44 truncate text-xs text-muted-foreground"
+                        title={row.record_id}
+                      >
                         {row.record_id}
                       </div>
                       {row.quote_id ? (
@@ -79,13 +86,17 @@ function QueueTable({
                     <TableCell>
                       <div>{row.status.replaceAll("_", " ")}</div>
                       {row.anomaly_code ? (
-                        <div className="text-xs font-medium text-destructive">{row.anomaly_code}</div>
+                        <div className="text-xs font-medium text-destructive">
+                          {row.anomaly_code}
+                        </div>
                       ) : null}
                     </TableCell>
                     <TableCell className="tabular-nums">
                       {formatMoney(row.requested_discount_amount, row.currency)}
                       {row.requested_discount_percent !== null ? (
-                        <div className="text-xs text-muted-foreground">{row.requested_discount_percent}%</div>
+                        <div className="text-xs text-muted-foreground">
+                          {row.requested_discount_percent}%
+                        </div>
                       ) : null}
                     </TableCell>
                     <TableCell>{row.reason_code.replaceAll("_", " ")}</TableCell>
@@ -93,7 +104,10 @@ function QueueTable({
                     <TableCell>
                       {row.approval_status?.replaceAll("_", " ") ?? "Not required"}
                       {row.approval_request_id ? (
-                        <div className="max-w-40 truncate text-xs text-muted-foreground" title={row.approval_request_id}>
+                        <div
+                          className="max-w-40 truncate text-xs text-muted-foreground"
+                          title={row.approval_request_id}
+                        >
                           {row.approval_request_id}
                         </div>
                       ) : null}
@@ -134,7 +148,9 @@ export default function DiscountOperationsPage() {
       <PageHeader
         eyebrow="Commercial operations"
         title="Discount operations"
-        description="Monitor concession approvals, expiry, rejected requests, policy validation conflicts and evidence inconsistencies."
+        description={
+          "Monitor concession approvals, expiry, rejected requests, policy validation conflicts and evidence inconsistencies."
+        }
         actions={
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" asChild>
@@ -164,7 +180,11 @@ export default function DiscountOperationsPage() {
       ) : report.isError ? (
         <ErrorState
           title="Discount operations unavailable"
-          description={report.error instanceof Error ? report.error.message : "The operations queues could not be loaded."}
+          description={
+            report.error instanceof Error
+              ? report.error.message
+              : "The operations queues could not be loaded."
+          }
           retry={{ label: "Retry", onClick: () => void report.refetch() }}
         />
       ) : report.data ? (
@@ -187,7 +207,8 @@ export default function DiscountOperationsPage() {
           </div>
 
           <div className="text-xs text-muted-foreground">
-            {report.data.source_record_count} concession records · as of {formatDate(report.data.data_as_of)}
+            {report.data.source_record_count} concession records · as of{" "}
+            {formatDate(report.data.data_as_of)}
           </div>
 
           <QueueTable
@@ -198,7 +219,9 @@ export default function DiscountOperationsPage() {
           />
           <QueueTable
             title="Expired concessions"
-            description="Proposed, pending or approved concessions whose effective expiry has passed."
+            description={
+              "Proposed, pending or approved concessions whose effective expiry has passed."
+            }
             rows={report.data.expired_concessions}
             empty="No expired concessions in this scope."
           />
@@ -214,11 +237,14 @@ export default function DiscountOperationsPage() {
               <div>
                 <h2 className="text-sm font-semibold">Discount authority policy conflicts</h2>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Current draft policy versions whose latest validation is invalid or based on a stale policy version.
+                  Current draft policy versions whose latest validation is invalid or based on a stale policy
+                  version.
                 </p>
               </div>
               {report.data.policy_conflicts.length === 0 ? (
-                <div className="rounded-md border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
+                <div
+                  className="rounded-md border border-dashed px-4 py-6 text-center text-sm text-muted-foreground"
+                >
                   No current invalid or stale discount-authority policy drafts.
                 </div>
               ) : (
@@ -238,7 +264,9 @@ export default function DiscountOperationsPage() {
                         <TableRow key={row.change_set_id}>
                           <TableCell>
                             <div className="font-medium">{row.title}</div>
-                            <div className="max-w-48 truncate text-xs text-muted-foreground">{row.change_set_id}</div>
+                            <div className="max-w-48 truncate text-xs text-muted-foreground">
+                              {row.change_set_id}
+                            </div>
                           </TableCell>
                           <TableCell>{row.scope_type.replaceAll("_", " ")}</TableCell>
                           <TableCell>{row.version}</TableCell>
@@ -255,7 +283,9 @@ export default function DiscountOperationsPage() {
 
           <QueueTable
             title="Evidence integrity anomalies"
-            description="State mismatches between concession records and their required approval/expiry evidence. These are control exceptions, not fraud findings."
+            description={
+              "State mismatches between concession records and their required approval/expiry evidence. These are control exceptions, not fraud findings."
+            }
             rows={report.data.integrity_anomalies}
             empty="No concession approval or expiry evidence inconsistencies detected."
           />
