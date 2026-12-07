@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { EmptyState, ErrorState } from "@/components/kivo/empty-state";
 import { PageHeader } from "@/components/kivo/page-header";
@@ -16,7 +16,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { useOperatingBranches } from "@/features/organization/api";
+import { useOperatingBranches, useOrganization } from "@/features/organization/api";
 import { useDiscountAnalytics, type DiscountAnalytics } from "@/features/quotes/api";
 import { resolveQuoteReadScope } from "@/features/quotes/branching";
 import { useActiveBranchId } from "@/hooks/use-active-branch";
@@ -49,9 +49,15 @@ export default function DiscountAnalyticsPage() {
   const orgId = useActiveOrganizationId() ?? "";
   const activeBranchId = useActiveBranchId();
   const branchAccess = useOperatingBranches(orgId);
+  const organization = useOrganization(orgId);
   const scope = resolveQuoteReadScope(branchAccess.data, activeBranchId);
 
-  const [currency, setCurrency] = useState("NGN");
+  const [currency, setCurrency] = useState("");
+  useEffect(() => {
+    if (!currency && organization.data?.default_currency) {
+      setCurrency(organization.data.default_currency.toUpperCase());
+    }
+  }, [currency, organization.data?.default_currency]);
   const [fromDate, setFromDate] = useState(thirtyDaysAgo);
   const [toDate, setToDate] = useState(() => dateValue(new Date()));
   const [groupBy, setGroupBy] = useState<DiscountAnalytics["group_by"]>("BRANCH");
@@ -113,6 +119,7 @@ export default function DiscountAnalyticsPage() {
               maxLength={3}
               className="h-10 w-full rounded-md border bg-background px-3 text-sm font-normal text-foreground"
               aria-label="Currency"
+              placeholder={organization.data?.default_currency ?? "ISO currency"}
             />
           </label>
           <label className="space-y-1 text-xs font-medium text-muted-foreground">
