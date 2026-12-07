@@ -21,6 +21,7 @@ import {
   useAssignDiscountPolicyReviewer,
   useSubmitDiscountPolicyReview,
   useDiscountPolicyGovernanceStatus,
+  useLatestDiscountPolicyReviewAssignment,
   useCastDiscountPolicyApprovalVote,
   usePromoteDiscountAuthorityChangeSet,
   useDiscountPolicyPromotionStatus,
@@ -33,8 +34,6 @@ import {
   type PolicyAssessment,
   type PolicyReviewAssignment,
   type PolicyReview,
-  type PolicyGovernanceStatus,
-  type PolicyPromotionStatus,
 } from "@/features/policies/api";
 import { useActiveOrganizationId } from "@/hooks/use-active-organization";
 
@@ -122,6 +121,11 @@ export default function DiscountAuthoritySettingsPage() {
     changeSet?.id ?? "",
     Boolean(changeSet),
   );
+  const latestReviewAssignment = useLatestDiscountPolicyReviewAssignment(
+    orgId,
+    changeSet?.id ?? "",
+    Boolean(changeSet),
+  );
   const activeReviewId = review?.id ?? governanceStatus.data?.review.id ?? "";
   const castApprovalVote = useCastDiscountPolicyApprovalVote(orgId, activeReviewId);
   const promoteChangeSet = usePromoteDiscountAuthorityChangeSet(orgId, changeSet?.id ?? "");
@@ -138,6 +142,13 @@ export default function DiscountAuthoritySettingsPage() {
       setConfigurationText(pretty(activeConfiguration.configuration_json));
     }
   }, [activeConfiguration, changeSet]);
+
+  useEffect(() => {
+    if (latestReviewAssignment.data) {
+      setReviewAssignment(latestReviewAssignment.data);
+      setReviewAssignmentId(latestReviewAssignment.data.id);
+    }
+  }, [latestReviewAssignment.data]);
 
   if (!orgId) {
     return (
@@ -261,6 +272,7 @@ export default function DiscountAuthoritySettingsPage() {
     setImpactAssessment(null);
     setConflictAssessment(null);
     setReviewAssignment(null);
+    setReviewAssignmentId("");
     setReview(null);
     setPromotionRequested(false);
     setTitle("Discount authority update");
@@ -858,7 +870,7 @@ export default function DiscountAuthoritySettingsPage() {
                 </Button>
               </div>
             ) : null}
-            {promotionRequested && promotionStatus.data ? (
+            {promotionStatus.data ? (
               <div className="rounded-md border p-3 text-xs">
                 Promotion {promotionStatus.data.promotion.id} · {promotionStatus.data.promotion.status}
                 {promotionStatus.data.promotion.failure_code
