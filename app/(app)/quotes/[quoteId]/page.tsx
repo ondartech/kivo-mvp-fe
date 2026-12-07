@@ -25,6 +25,7 @@ import { useProjects } from "@/features/projects/api";
 import {
   useConvertQuoteToInvoice,
   useQuote,
+  useQuoteDiscountPreview,
   useQuoteHistory,
   useSendQuote,
 } from "@/features/quotes/api";
@@ -67,6 +68,11 @@ export default function QuoteDetailPage() {
 
   const quote = useQuote(orgId, quoteId);
   const history = useQuoteHistory(orgId, quoteId);
+  const discountPreview = useQuoteDiscountPreview(
+    orgId,
+    quoteId,
+    Boolean(quote.data?.pricing_authority_hash),
+  );
   const branchAccess = useOperatingBranches(orgId);
   const taxCodes = useTaxCodes(orgId);
 
@@ -282,6 +288,156 @@ export default function QuoteDetailPage() {
           </div>
         </CardContent>
       </Card>
+
+      {record.pricing_authority_hash ? (
+        <Card>
+          <CardContent className="space-y-4 p-5">
+            <div>
+              <div className="text-sm font-semibold">Discount breakdown</div>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Verified from the selected CPQ pricing trace. Configured discounts
+                and approved discretionary concessions are shown separately; this
+                explanation does not apply another discount to the Quote.
+              </p>
+            </div>
+            {discountPreview.isLoading ? (
+              <div className="grid gap-2 sm:grid-cols-4">
+                {Array.from({ length: 4 }).map((_, index) => (
+                  <Skeleton key={index} className="h-16 w-full" />
+                ))}
+              </div>
+            ) : discountPreview.isError ? (
+              <div className="rounded-md border border-dashed p-3 text-sm text-muted-foreground">
+                Discount evidence is temporarily unavailable. The Quote's pricing
+                authority remains unchanged.
+                <Button
+                  className="ml-2"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void discountPreview.refetch()}
+                >
+                  Retry
+                </Button>
+              </div>
+            ) : discountPreview.data ? (
+              <>
+                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                  {[
+                    ["Basis price", discountPreview.data.list_total],
+                    ["Configured price", discountPreview.data.configured_total],
+                    ["Selected price", discountPreview.data.selected_total],
+                    [
+                      `Net discount · ${Number(discountPreview.data.net_discount_percent).toFixed(2)}%`,
+                      discountPreview.data.net_discount_amount,
+                    ],
+                  ].map(([label, value]) => (
+                    <div key={label} className="rounded-md border p-3">
+                      <div className="text-xs text-muted-foreground">{label}</div>
+                      <div className="mt-1 font-semibold tabular-nums">
+                        {formatMoney(value, record.currency)}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <div className="grid gap-2 text-sm sm:grid-cols-2">
+                  <div className="flex justify-between gap-4">
+                    <span className="text-muted-foreground">Configured discounts</span>
+                    <span className="tabular-nums">
+                      {formatMoney(
+                        discountPreview.data.configured_discount_amount,
+                        record.currency,
+                      )}
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <span className="text-muted-foreground">Discretionary concession</span>
+                    <span className="tabular-nums">
+                      {formatMoney(
+                        discountPreview.data.discretionary_concession_amount,
+                        record.currency,
+                      )}
+                    </span>
+                  </div>
+                </div>
+                <div className="overflow-hidden rounded-md border">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Line</TableHead>
+                        <TableHead className="text-right">Basis</TableHead>
+                        <TableHead className="text-right">Configured</TableHead>
+                        <TableHead className="text-right">Selected</TableHead>
+                        <TableHead className="text-right">Net discount</TableHead>
+                        <TableHead>Evidence</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {discountPreview.data.lines.map((line) => {
+                        const quoteLine = record.line_items[line.line_ordinal];
+                        return (
+                          <TableRow key={line.line_ordinal}>
+                            <TableCell>
+                              <div className="font-medium">
+                                {quoteLine?.item_name || quoteLine?.description || `Line ${line.line_ordinal + 1}`}
+                              </div>
+                              <div className="text-xs text-muted-foreground">
+                                Qty {line.quantity}
+                                {line.tier_slice_ordinal !== null
+                                  ? ` · Tier slice ${line.tier_slice_ordinal + 1}`
+                                  : ""}
+                              </div>
+                            </TableCell>
+                            <TableCell className="text-right tabular-nums">
+                              {formatMoney(line.list_extended_amount, record.currency)}
+                            </TableCell>
+                            <TableCell className="text-right tabular-nums">
+                              {formatMoney(line.configured_extended_amount, record.currency)}
+                            </TableCell>
+                            <TableCell className="text-right tabular-nums">
+                              {formatMoney(line.selected_extended_amount, record.currency)}
+                            </TableCell>
+                            <TableCell className="text-right tabular-nums">
+                              {formatMoney(line.net_discount_amount, record.currency)}
+                            </TableCell>
+                            <TableCell>
+                              <div className="space-y-1">
+                                {line.adjustments.map((adjustment) => (
+                                  <div key={adjustment.adjustment_id} className="text-xs">
+                                    <Badge variant="neutral">{adjustment.code}</Badge>
+                                    <span className="ml-1 text-muted-foreground">
+                                      {adjustment.application_stage.replaceAll("_", " ").toLowerCase()}
+                                    </span>
+                                  </div>
+                                ))}
+                                {line.diagnostics.map((diagnostic) => (
+                                  <div
+                                    key={`${diagnostic.adjustment_id}-${diagnostic.reason}`}
+                                    className="text-xs text-muted-foreground"
+                                  >
+                                    {diagnostic.code}: {diagnostic.decision.replaceAll("_", " ")}
+                                    {" · "}
+                                    {diagnostic.reason.replaceAll("_", " ").toLowerCase()}
+                                  </div>
+                                ))}
+                                {line.pricing_source === "OVERRIDE" ? (
+                                  <Badge variant="info">Approved override</Badge>
+                                ) : null}
+                                {line.adjustments.length === 0 && line.diagnostics.length === 0 && line.pricing_source !== "OVERRIDE"
+                                  ? <span className="text-xs text-muted-foreground">No discount adjustment</span>
+                                  : null}
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                </div>
+              </>
+            ) : null}
+          </CardContent>
+        </Card>
+      ) : null}
 
       <div className="overflow-hidden rounded-lg border">
         <Table>
