@@ -278,6 +278,55 @@ export type DiscountAnalytics = {
   groups: DiscountAnalyticsGroup[];
 };
 
+export type DiscountOperationItem = {
+  record_type: "LINE_OVERRIDE" | "PACKAGE_CONCESSION";
+  record_id: string;
+  branch_id: string;
+  pricing_trace_id: string;
+  quote_id: string | null;
+  line_ordinal: number | null;
+  currency: string;
+  status: string;
+  reason_code: string;
+  requested_discount_amount: string;
+  requested_discount_percent: string | null;
+  expires_at: string | null;
+  approval_required: boolean;
+  approval_request_id: string | null;
+  approval_status: string | null;
+  created_at: string;
+  anomaly_code: string | null;
+};
+
+export type DiscountPolicyConflict = {
+  change_set_id: string;
+  title: string;
+  scope_type: string;
+  scope_id: string | null;
+  version: number;
+  candidate_configuration_hash: string;
+  validation_status: "INVALID" | "STALE_BASE";
+  diagnostics: Array<Record<string, unknown>>;
+  updated_at: string;
+};
+
+export type DiscountOperations = {
+  organization_id: string;
+  branch_id: string | null;
+  data_as_of: string;
+  source_record_count: number;
+  pending_approval_count: number;
+  expired_concession_count: number;
+  rejected_concession_count: number;
+  policy_conflict_count: number;
+  integrity_anomaly_count: number;
+  pending_approvals: DiscountOperationItem[];
+  expired_concessions: DiscountOperationItem[];
+  rejected_concessions: DiscountOperationItem[];
+  policy_conflicts: DiscountPolicyConflict[];
+  integrity_anomalies: DiscountOperationItem[];
+};
+
 export type QuoteHistory = {
   quote_id: string;
   quote_number: string;
@@ -403,6 +452,29 @@ export function useDiscountAnalytics(
       return handleRes<DiscountAnalytics>(res);
     },
     enabled: isUuid(orgId) && enabled && Boolean(input.currency && input.fromDate && input.toDate),
+  });
+}
+
+export function useDiscountOperations(
+  orgId: string,
+  input: { branchId?: string | null; queueSize?: number },
+  enabled = true,
+) {
+  const params = new URLSearchParams({
+    queue_size: String(input.queueSize ?? 100),
+  });
+  if (input.branchId) params.set("branch_id", input.branchId);
+
+  return useQuery<DiscountOperations>({
+    queryKey: ["discount-operations", orgId, input.branchId ?? null, input.queueSize ?? 100],
+    queryFn: async () => {
+      const res = await fetchWithAuth(
+        `${baseUrl(orgId)}/quotes/discount-operations?${params.toString()}`,
+        { method: "GET" },
+      );
+      return handleRes<DiscountOperations>(res);
+    },
+    enabled: isUuid(orgId) && enabled,
   });
 }
 
