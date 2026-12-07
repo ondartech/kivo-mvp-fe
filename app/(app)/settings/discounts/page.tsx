@@ -274,7 +274,6 @@ export default function DiscountAuthoritySettingsPage() {
     setReviewAssignment(null);
     setReviewAssignmentId("");
     setReview(null);
-    setPromotionRequested(false);
     setTitle("Discount authority update");
     setReason("");
     setConfigurationText(pretty(activeConfiguration?.configuration_json ?? DEFAULT_CONFIGURATION));
@@ -329,7 +328,6 @@ export default function DiscountAuthoritySettingsPage() {
       setConflictAssessment(null);
       setReviewAssignment(null);
       setReview(null);
-      setPromotionRequested(false);
       toast.success("Policy resolution simulation completed");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Policy simulation failed");
