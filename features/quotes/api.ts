@@ -56,6 +56,7 @@ export type Quote = {
   tax_total: string;
   charge_total: string;
   grand_total: string;
+  pricing_authority_hash: string | null;
   notes: string | null;
   terms: string | null;
   converted_invoice_id: string | null;
@@ -118,6 +119,78 @@ export type QuoteCalculatePreview = {
     tax_amount: string;
     line_total: string;
   }>;
+};
+
+export type QuoteDiscountPreviewAdjustment = {
+  adjustment_id: string;
+  adjustment_version: number;
+  pricing_agreement_id: string;
+  pricing_agreement_version: number;
+  code: string;
+  adjustment_type: "PERCENT_DISCOUNT" | "FIXED_UNIT_DISCOUNT";
+  application_stage: "PRE_PRICE" | "POST_PRICE_DISCOUNT";
+  value: string;
+  currency: string | null;
+  basis_unit_amount: string;
+  delta_unit_amount: string;
+  result_unit_amount: string;
+};
+
+export type QuoteDiscountPreviewDiagnostic = {
+  adjustment_id: string;
+  adjustment_version: number;
+  pricing_agreement_id: string;
+  pricing_agreement_version: number;
+  code: string;
+  target_type: "ALL_LINES" | "ITEM" | "ITEM_VARIANT" | "OFFER_COMPONENT";
+  stacking_mode: "STACK" | "EXCLUSIVE";
+  stacking_key: string | null;
+  application_stage: "PRE_PRICE" | "POST_PRICE_DISCOUNT";
+  decision:
+    | "APPLIED"
+    | "APPLIED_THEN_MODIFIED"
+    | "EXCLUSIVE_SUPERSEDED"
+    | "NOT_MATCHED";
+  reason: string;
+};
+
+export type QuoteDiscountPreviewLine = {
+  line_ordinal: number;
+  source_line_ordinal: number | null;
+  tier_slice_ordinal: number | null;
+  item_id: string;
+  variant_id: string | null;
+  quantity: string;
+  list_unit_amount: string;
+  configured_unit_amount: string;
+  selected_unit_amount: string;
+  list_extended_amount: string;
+  configured_extended_amount: string;
+  selected_extended_amount: string;
+  configured_discount_amount: string;
+  discretionary_concession_amount: string;
+  net_discount_amount: string;
+  pricing_source: "TRACE" | "OVERRIDE";
+  pricing_override_id: string | null;
+  adjustments: QuoteDiscountPreviewAdjustment[];
+  diagnostics: QuoteDiscountPreviewDiagnostic[];
+};
+
+export type QuoteDiscountPreview = {
+  quote_id: string;
+  quote_version: number;
+  currency: string;
+  pricing_trace_id: string;
+  pricing_trace_hash: string;
+  pricing_selection_hash: string;
+  list_total: string;
+  configured_total: string;
+  selected_total: string;
+  configured_discount_amount: string;
+  discretionary_concession_amount: string;
+  net_discount_amount: string;
+  net_discount_percent: string;
+  lines: QuoteDiscountPreviewLine[];
 };
 
 export type QuoteHistory = {
@@ -205,6 +278,24 @@ export function useQuote(orgId: string, quoteId: string) {
       return handleRes<Quote>(res);
     },
     enabled: isUuid(orgId) && isUuid(quoteId),
+  });
+}
+
+export function useQuoteDiscountPreview(
+  orgId: string,
+  quoteId: string,
+  enabled = true,
+) {
+  return useQuery<QuoteDiscountPreview>({
+    queryKey: ["quote-discount-preview", orgId, quoteId],
+    queryFn: async () => {
+      const res = await fetchWithAuth(
+        `${baseUrl(orgId)}/quotes/${quoteId}/discount-preview`,
+        { method: "GET" },
+      );
+      return handleRes<QuoteDiscountPreview>(res);
+    },
+    enabled: isUuid(orgId) && isUuid(quoteId) && enabled,
   });
 }
 
