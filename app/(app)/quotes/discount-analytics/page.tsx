@@ -89,7 +89,9 @@ export default function DiscountAnalyticsPage() {
     ? [
         ["Basis value", data.list_total],
         ["Configured discounts", data.configured_discount_amount],
-        ["Seller concessions", data.discretionary_concession_amount],
+        ["Selected seller concessions", data.selected_concession_amount],
+        ["Requested concessions", data.requested_concession_amount],
+        ["Approved concessions", data.approved_concession_amount],
         [
           `Net discount · ${Number(data.net_discount_percent).toFixed(2)}%`,
           data.net_discount_amount,
@@ -102,7 +104,7 @@ export default function DiscountAnalyticsPage() {
       <PageHeader
         eyebrow="Commercial performance"
         title="Discount analytics"
-        description="Measure configured discounts and approved seller concessions against verified Quote pricing evidence."
+        description="Compare requested, approved and selected seller concessions against verified Quote pricing evidence."
         actions={
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" asChild>
@@ -303,7 +305,7 @@ export default function DiscountAnalyticsPage() {
 
           <Card className="border-dashed">
             <CardContent className="p-4 text-xs text-muted-foreground">
-              This report is commercial discount analytics, not a margin or Finance report.
+              Concession requests count each standalone line proposal and each package proposal once; package allocation rows are not counted separately. Requested and approved amounts are proposal values, while selected concessions require exact proposal-hash evidence in the sent Quote snapshot. Approved does not imply selected. This report is commercial discount analytics, not a margin or Finance report.
               Team grouping uses the pricing actor's effective-dated primary Team membership
               at Quote snapshot capture. Customer-segment grouping remains unavailable because
               no authoritative CRM segment model is present. Margin is unavailable without a
