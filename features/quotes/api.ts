@@ -218,6 +218,12 @@ export type QuotePricingSelection = {
     line_ordinal: number;
     proposal_hash: string;
   }>;
+  effective_lines: Array<{
+    line_ordinal: number;
+    selection_id: string | null;
+    item_id: string;
+    variant_id: string | null;
+  }>;
 };
 
 export type QuoteDiscountPreview = {
@@ -467,6 +473,7 @@ export function useProposeQuotePricingOverride(orgId: string) {
       reasonText: string;
       expectedItemId: string;
       expectedVariantId: string | null;
+      expectedSelectionId: string | null;
     }
   >({
     mutationFn: async (input) => {
@@ -485,6 +492,7 @@ export function useProposeQuotePricingOverride(orgId: string) {
             reason_text: input.reasonText,
             expected_item_id: input.expectedItemId,
             expected_variant_id: input.expectedVariantId,
+            expected_selection_id: input.expectedSelectionId,
           }),
         },
       );
