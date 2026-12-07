@@ -127,14 +127,17 @@ export default function DiscountAuthoritySettingsPage() {
     Boolean(changeSet),
   );
   const activeReviewId = review?.id ?? governanceStatus.data?.review.id ?? "";
+  const currentReviewAssignment =
+    reviewAssignment ?? latestReviewAssignment.data ?? null;
+  const reviewAssignmentIsCurrent =
+    Boolean(changeSet) &&
+    currentReviewAssignment?.change_set_version === changeSet?.version;
   const castApprovalVote = useCastDiscountPolicyApprovalVote(orgId, activeReviewId);
   const promoteChangeSet = usePromoteDiscountAuthorityChangeSet(orgId, changeSet?.id ?? "");
   const promotionStatus = useDiscountPolicyPromotionStatus(
     orgId,
     changeSet?.id ?? "",
-    promotionRequested ||
-      governanceStatus.data?.approval_status === "APPROVED" ||
-      governanceStatus.data?.approval_status === "PROMOTED",
+    Boolean(changeSet),
   );
 
   useEffect(() => {
@@ -756,10 +759,11 @@ export default function DiscountAuthoritySettingsPage() {
                 </Button>
               </div>
             </div>
-            {reviewAssignment ? (
+            {currentReviewAssignment ? (
               <div className="rounded-md border p-3 text-xs">
-                Reviewer assignment: {reviewAssignment.id}
-                {" · "}assigned user {reviewAssignment.assigned_reviewer_user_id}
+                Reviewer assignment: {currentReviewAssignment.id}
+                {" · "}assigned user {currentReviewAssignment.assigned_reviewer_user_id}
+                {reviewAssignmentIsCurrent ? " · current" : " · stale; assign a reviewer again"}
               </div>
             ) : null}
             <div className="grid gap-3 sm:grid-cols-2">
@@ -796,7 +800,7 @@ export default function DiscountAuthoritySettingsPage() {
             </div>
             <Button
               variant="outline"
-              disabled={!reviewAssignmentId.trim() || reviewRationale.trim().length < 3 || submitReview.isPending}
+              disabled={!reviewAssignmentId.trim() || !reviewAssignmentIsCurrent || reviewRationale.trim().length < 3 || submitReview.isPending}
               onClick={() => void submitPolicyReview()}
             >
               {submitReview.isPending ? "Submitting…" : "5. Submit independent review"}
