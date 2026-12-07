@@ -424,6 +424,7 @@ export function useDiscountPolicyPromotionStatus(orgId: string, changeSetId: str
       return handleRes<PolicyPromotionStatus>(res);
     },
     enabled: isUuid(orgId) && isUuid(changeSetId) && enabled,
+    retry: false,
   });
 }
 
