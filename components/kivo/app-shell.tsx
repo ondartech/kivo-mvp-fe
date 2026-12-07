@@ -244,7 +244,12 @@ export function AppShell({
             aria-label="Domain navigation"
           >
             {visibleDomainNav.map((item) => {
-              const active = pathname?.startsWith(item.activePrefix ?? item.href);
+              const active =
+                item.href === "/app/quotes"
+                  ? pathname === item.href ||
+                    (Boolean(pathname?.startsWith("/app/quotes/")) &&
+                      !pathname?.startsWith("/app/quotes/discount-analytics"))
+                  : pathname?.startsWith(item.activePrefix ?? item.href);
               return (
                 <Link
                   key={item.href}
