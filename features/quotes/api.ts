@@ -275,6 +275,11 @@ export type DiscountAnalytics = {
   net_discount_amount: string;
   net_discount_percent: string;
   override_count: number;
+  requested_concession_amount: string;
+  approved_concession_amount: string;
+  selected_concession_amount: string;
+  concession_request_count: number;
+  approved_concession_count: number;
   groups: DiscountAnalyticsGroup[];
 };
 
