@@ -78,7 +78,7 @@ export default function DiscountAnalyticsPage() {
   }
 
   const data = report.data;
-  const metricCards = data
+  const metricCards: Array<[string, string]> = data
     ? [
         ["Basis value", data.list_total],
         ["Configured discounts", data.configured_discount_amount],
