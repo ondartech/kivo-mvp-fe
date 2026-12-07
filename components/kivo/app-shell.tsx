@@ -41,6 +41,7 @@ const domainNav = [
   { label: "Customers", href: "/app/customers" },
   { label: "Projects", href: "/app/projects" },
   { label: "Quotes", href: "/app/quotes" },
+  { label: "Discounts", href: "/app/quotes/discount-analytics" },
   { label: "Invoices", href: "/app/invoices" },
   { label: "Receivables", href: "/app/receivables" },
   { label: "Payments", href: "/app/payments" },
