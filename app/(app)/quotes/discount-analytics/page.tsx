@@ -39,6 +39,7 @@ function thirtyDaysAgo() {
 const dimensions: Array<{ value: DiscountAnalytics["group_by"]; label: string }> = [
   { value: "BRANCH", label: "Branch" },
   { value: "PRICING_ACTOR", label: "Pricing actor" },
+  { value: "TEAM", label: "Team" },
   { value: "CUSTOMER", label: "Customer" },
   { value: "PRODUCT", label: "Product" },
   { value: "CHANNEL", label: "Sales channel" },
@@ -245,7 +246,9 @@ export default function DiscountAnalyticsPage() {
                 </div>
                 <p className="mt-1 text-xs text-muted-foreground">
                   {data.from_date} to {data.to_date} · {data.currency} ·
-                  {" "}verified Quote snapshots only
+                  {" "}{data.group_by === "TEAM"
+                    ? "Team attribution uses the pricing actor's primary Team membership effective when the Quote pricing snapshot was captured; missing assignments are shown as Unassigned."
+                    : "verified Quote snapshots only"}
                 </p>
               </div>
               {data.groups.length === 0 ? (
