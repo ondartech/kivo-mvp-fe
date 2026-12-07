@@ -57,6 +57,7 @@ export type PolicyChangeSet = {
   reason: string;
   status: "DRAFT" | "ABANDONED";
   version: number;
+  candidate_configuration_id: string;
   candidate_configuration_hash: string;
   base_configuration_id: string | null;
   base_configuration_hash: string | null;
@@ -109,6 +110,21 @@ export function useDiscountAuthorityConfigurations(orgId: string) {
   });
 }
 
+export function useDiscountAuthorityChangeSets(orgId: string) {
+  const params = new URLSearchParams({ status: "DRAFT" });
+  return useQuery<{ data: PolicyChangeSet[] }>({
+    queryKey: ["discount-authority-change-sets", orgId],
+    queryFn: async () => {
+      const res = await fetchWithAuth(
+        `${baseUrl(orgId)}/policies/change-sets?${params.toString()}`,
+        { method: "GET" },
+      );
+      return handleRes<{ data: PolicyChangeSet[] }>(res);
+    },
+    enabled: isUuid(orgId),
+  });
+}
+
 export function useCreateDiscountAuthorityChangeSet(orgId: string) {
   const client = useQueryClient();
   return useMutation<
@@ -132,6 +148,7 @@ export function useCreateDiscountAuthorityChangeSet(orgId: string) {
     },
     onSuccess: () => {
       client.invalidateQueries({ queryKey: ["discount-authority-configurations", orgId] });
+      client.invalidateQueries({ queryKey: ["discount-authority-change-sets", orgId] });
     },
   });
 }
