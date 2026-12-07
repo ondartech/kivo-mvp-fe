@@ -16,11 +16,25 @@ import {
   useEditDiscountAuthorityChangeSet,
   useValidateDiscountAuthorityChangeSet,
   useSimulateDiscountAuthorityChangeSet,
+  useRunDiscountAuthorityPolicySimulation,
+  useAssessDiscountAuthorityPolicy,
+  useAssignDiscountPolicyReviewer,
+  useSubmitDiscountPolicyReview,
+  useDiscountPolicyGovernanceStatus,
+  useCastDiscountPolicyApprovalVote,
+  usePromoteDiscountAuthorityChangeSet,
+  useDiscountPolicyPromotionStatus,
   type DiscountAuthorityConfiguration,
   type PolicyChangeSet,
   type PolicyValidation,
   type DiscountAuthoritySimulationScenario,
   type DiscountAuthoritySimulation,
+  type PolicySimulation,
+  type PolicyAssessment,
+  type PolicyReviewAssignment,
+  type PolicyReview,
+  type PolicyGovernanceStatus,
+  type PolicyPromotionStatus,
 } from "@/features/policies/api";
 import { useActiveOrganizationId } from "@/hooks/use-active-organization";
 
@@ -64,6 +78,18 @@ export default function DiscountAuthoritySettingsPage() {
     ]),
   );
   const [simulationResult, setSimulationResult] = useState<DiscountAuthoritySimulation | null>(null);
+  const [policySimulation, setPolicySimulation] = useState<PolicySimulation | null>(null);
+  const [impactAssessment, setImpactAssessment] = useState<PolicyAssessment | null>(null);
+  const [conflictAssessment, setConflictAssessment] = useState<PolicyAssessment | null>(null);
+  const [effectiveFrom, setEffectiveFrom] = useState(() => new Date().toISOString().slice(0, 16));
+  const [reviewerUserId, setReviewerUserId] = useState("");
+  const [reviewAssignment, setReviewAssignment] = useState<PolicyReviewAssignment | null>(null);
+  const [reviewDecision, setReviewDecision] = useState<"ACCEPT" | "RETURN" | "REJECT">("ACCEPT");
+  const [reviewRationale, setReviewRationale] = useState("");
+  const [review, setReview] = useState<PolicyReview | null>(null);
+  const [approvalVote, setApprovalVote] = useState<"APPROVE" | "REJECT">("APPROVE");
+  const [approvalRationale, setApprovalRationale] = useState("");
+  const [promotionRequested, setPromotionRequested] = useState(false);
   const createChangeSet = useCreateDiscountAuthorityChangeSet(orgId);
   const editChangeSet = useEditDiscountAuthorityChangeSet(orgId, changeSet?.id ?? "");
   const validateChangeSet = useValidateDiscountAuthorityChangeSet(
@@ -73,6 +99,34 @@ export default function DiscountAuthoritySettingsPage() {
   const simulateChangeSet = useSimulateDiscountAuthorityChangeSet(
     orgId,
     changeSet?.id ?? "",
+  );
+  const runPolicySimulation = useRunDiscountAuthorityPolicySimulation(
+    orgId,
+    changeSet?.id ?? "",
+  );
+  const assessImpact = useAssessDiscountAuthorityPolicy(
+    orgId,
+    changeSet?.id ?? "",
+    "impact-assessment",
+  );
+  const assessConflicts = useAssessDiscountAuthorityPolicy(
+    orgId,
+    changeSet?.id ?? "",
+    "conflict-check",
+  );
+  const assignReviewer = useAssignDiscountPolicyReviewer(orgId, changeSet?.id ?? "");
+  const submitReview = useSubmitDiscountPolicyReview(orgId, changeSet?.id ?? "");
+  const governanceStatus = useDiscountPolicyGovernanceStatus(
+    orgId,
+    changeSet?.id ?? "",
+    Boolean(changeSet && review?.id),
+  );
+  const castApprovalVote = useCastDiscountPolicyApprovalVote(orgId, review?.id ?? "");
+  const promoteChangeSet = usePromoteDiscountAuthorityChangeSet(orgId, changeSet?.id ?? "");
+  const promotionStatus = useDiscountPolicyPromotionStatus(
+    orgId,
+    changeSet?.id ?? "",
+    promotionRequested,
   );
 
   useEffect(() => {
@@ -153,6 +207,12 @@ export default function DiscountAuthoritySettingsPage() {
       }
       setValidation(null);
       setSimulationResult(null);
+      setPolicySimulation(null);
+      setImpactAssessment(null);
+      setConflictAssessment(null);
+      setReviewAssignment(null);
+      setReview(null);
+      setPromotionRequested(false);
       toast.success("Discount authority draft saved");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not save policy draft");
@@ -176,6 +236,12 @@ export default function DiscountAuthoritySettingsPage() {
     setChangeSet(selected);
     setValidation(null);
     setSimulationResult(null);
+    setPolicySimulation(null);
+    setImpactAssessment(null);
+    setConflictAssessment(null);
+    setReviewAssignment(null);
+    setReview(null);
+    setPromotionRequested(false);
     setTitle(selected.title);
     setReason(selected.reason);
     setConfigurationText(pretty(candidate.configuration_json));
@@ -185,6 +251,12 @@ export default function DiscountAuthoritySettingsPage() {
     setChangeSet(null);
     setValidation(null);
     setSimulationResult(null);
+    setPolicySimulation(null);
+    setImpactAssessment(null);
+    setConflictAssessment(null);
+    setReviewAssignment(null);
+    setReview(null);
+    setPromotionRequested(false);
     setTitle("Discount authority update");
     setReason("");
     setConfigurationText(pretty(activeConfiguration?.configuration_json ?? DEFAULT_CONFIGURATION));
@@ -205,6 +277,126 @@ export default function DiscountAuthoritySettingsPage() {
       setSimulationResult(result);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Scenario simulation failed");
+    }
+  };
+
+  const effectiveAtIso = () => new Date(effectiveFrom).toISOString();
+
+  const runStandardPolicySimulation = async () => {
+    if (!changeSet || !validation || validation.status !== "VALID") return;
+    try {
+      const result = await runPolicySimulation.mutateAsync({
+        expected_version: changeSet.version,
+        validation_id: validation.id,
+        scenario_set_id: crypto.randomUUID(),
+        scenario_set_version: 1,
+        mode: "SYNTHETIC",
+        scenarios: [
+          {
+            scenario_id: "discount-authority-resolution",
+            label: "Resolve organization discount authority policy",
+            context: {},
+            effective_at: effectiveAtIso(),
+          },
+        ],
+      });
+      setPolicySimulation(result);
+      setImpactAssessment(null);
+      setConflictAssessment(null);
+      setReviewAssignment(null);
+      setReview(null);
+      setPromotionRequested(false);
+      toast.success("Policy resolution simulation completed");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Policy simulation failed");
+    }
+  };
+
+  const runImpactAssessment = async () => {
+    if (!changeSet || !policySimulation) return;
+    try {
+      const result = await assessImpact.mutateAsync({
+        expected_version: changeSet.version,
+        effective_from: effectiveAtIso(),
+      });
+      setImpactAssessment(result);
+      toast.success("Policy impact assessment completed");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Impact assessment failed");
+    }
+  };
+
+  const runConflictAssessment = async () => {
+    if (!changeSet || !policySimulation) return;
+    try {
+      const result = await assessConflicts.mutateAsync({
+        expected_version: changeSet.version,
+        effective_from: effectiveAtIso(),
+      });
+      setConflictAssessment(result);
+      toast.success("Policy conflict assessment completed");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Conflict assessment failed");
+    }
+  };
+
+  const assignPolicyReviewer = async () => {
+    if (!changeSet || !reviewerUserId.trim()) return;
+    try {
+      const result = await assignReviewer.mutateAsync({
+        expected_version: changeSet.version,
+        effective_from: effectiveAtIso(),
+        assigned_reviewer_user_id: reviewerUserId.trim(),
+      });
+      setReviewAssignment(result);
+      toast.success("Policy reviewer assigned");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Reviewer assignment failed");
+    }
+  };
+
+  const submitPolicyReview = async () => {
+    if (!changeSet || !reviewAssignment || reviewRationale.trim().length < 3) return;
+    try {
+      const result = await submitReview.mutateAsync({
+        expected_version: changeSet.version,
+        effective_from: effectiveAtIso(),
+        assignment_id: reviewAssignment.id,
+        decision: reviewDecision,
+        rationale: reviewRationale,
+      });
+      setReview(result);
+      toast.success("Policy review submitted");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Policy review failed");
+    }
+  };
+
+  const submitApprovalVote = async () => {
+    if (!review || approvalRationale.trim().length < 3) return;
+    try {
+      await castApprovalVote.mutateAsync({
+        vote: approvalVote,
+        rationale: approvalRationale,
+      });
+      await governanceStatus.refetch();
+      toast.success("Policy approval vote recorded");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Approval vote failed");
+    }
+  };
+
+  const promotePolicy = async () => {
+    if (!changeSet || !review || governanceStatus.data?.approval_status !== "APPROVED") return;
+    try {
+      await promoteChangeSet.mutateAsync({
+        expected_version: changeSet.version,
+        review_id: review.id,
+      });
+      setPromotionRequested(true);
+      toast.success("Policy promotion request submitted");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Policy promotion failed");
     }
   };
 
@@ -445,6 +637,206 @@ export default function DiscountAuthoritySettingsPage() {
                     </Badge>
                   </div>
                 ))}
+              </div>
+            ) : null}
+          </div>
+          <div className="space-y-4 rounded-md border p-4">
+            <div>
+              <div className="text-sm font-semibold">Governance and promotion</div>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Complete the canonical Policy validation, resolution simulation,
+                impact/conflict assessment, independent review and approval sequence.
+              </p>
+            </div>
+            <label className="block max-w-sm space-y-1 text-xs font-medium text-muted-foreground">
+              Proposed effective from
+              <input
+                type="datetime-local"
+                value={effectiveFrom}
+                onChange={(event) => setEffectiveFrom(event.target.value)}
+                className="h-10 w-full rounded-md border bg-background px-3 text-sm font-normal text-foreground"
+              />
+            </label>
+            <div className="grid gap-2 sm:grid-cols-3">
+              <Button
+                variant="outline"
+                disabled={!changeSet || validation?.status !== "VALID" || runPolicySimulation.isPending}
+                onClick={() => void runStandardPolicySimulation()}
+              >
+                {runPolicySimulation.isPending ? "Simulating…" : "1. Run policy simulation"}
+              </Button>
+              <Button
+                variant="outline"
+                disabled={!policySimulation || assessImpact.isPending}
+                onClick={() => void runImpactAssessment()}
+              >
+                {assessImpact.isPending ? "Assessing…" : "2. Assess impact"}
+              </Button>
+              <Button
+                variant="outline"
+                disabled={!policySimulation || assessConflicts.isPending}
+                onClick={() => void runConflictAssessment()}
+              >
+                {assessConflicts.isPending ? "Checking…" : "3. Check conflicts"}
+              </Button>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-3">
+              <div className="rounded-md border p-3 text-xs">
+                <div className="font-medium">Policy resolution</div>
+                <div className="mt-1 text-muted-foreground">
+                  {policySimulation?.status ?? "Not run"}
+                </div>
+              </div>
+              <div className="rounded-md border p-3 text-xs">
+                <div className="font-medium">Impact assessment</div>
+                <div className="mt-1 text-muted-foreground">
+                  {impactAssessment?.status ?? "Not run"}
+                </div>
+              </div>
+              <div className="rounded-md border p-3 text-xs">
+                <div className="font-medium">Conflict assessment</div>
+                <div className="mt-1 text-muted-foreground">
+                  {conflictAssessment?.status ?? "Not run"}
+                </div>
+              </div>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="space-y-1 text-xs font-medium text-muted-foreground">
+                Independent reviewer user ID
+                <input
+                  value={reviewerUserId}
+                  onChange={(event) => setReviewerUserId(event.target.value)}
+                  placeholder="UUID of assigned reviewer"
+                  className="h-10 w-full rounded-md border bg-background px-3 text-sm font-normal text-foreground"
+                />
+              </label>
+              <div className="flex items-end">
+                <Button
+                  className="w-full"
+                  variant="outline"
+                  disabled={
+                    !changeSet ||
+                    !impactAssessment ||
+                    !conflictAssessment ||
+                    !reviewerUserId.trim() ||
+                    assignReviewer.isPending
+                  }
+                  onClick={() => void assignPolicyReviewer()}
+                >
+                  {assignReviewer.isPending ? "Assigning…" : "4. Assign reviewer"}
+                </Button>
+              </div>
+            </div>
+            {reviewAssignment ? (
+              <div className="rounded-md border p-3 text-xs">
+                Reviewer assignment: {reviewAssignment.id}
+                {" · "}assigned user {reviewAssignment.assigned_reviewer_user_id}
+              </div>
+            ) : null}
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="space-y-1 text-xs font-medium text-muted-foreground">
+                Review decision
+                <select
+                  value={reviewDecision}
+                  onChange={(event) => setReviewDecision(event.target.value as "ACCEPT" | "RETURN" | "REJECT")}
+                  className="h-10 w-full rounded-md border bg-background px-3 text-sm font-normal text-foreground"
+                >
+                  <option value="ACCEPT">Accept for approval</option>
+                  <option value="RETURN">Return for changes</option>
+                  <option value="REJECT">Reject</option>
+                </select>
+              </label>
+              <label className="space-y-1 text-xs font-medium text-muted-foreground">
+                Reviewer rationale
+                <input
+                  value={reviewRationale}
+                  onChange={(event) => setReviewRationale(event.target.value)}
+                  className="h-10 w-full rounded-md border bg-background px-3 text-sm font-normal text-foreground"
+                  placeholder="Document the review decision"
+                />
+              </label>
+            </div>
+            <Button
+              variant="outline"
+              disabled={!reviewAssignment || reviewRationale.trim().length < 3 || submitReview.isPending}
+              onClick={() => void submitPolicyReview()}
+            >
+              {submitReview.isPending ? "Submitting…" : "5. Submit independent review"}
+            </Button>
+            {review ? (
+              <div className="rounded-md border p-3 text-xs">
+                Review {review.id} · {review.decision} · approvals required {review.required_approvals}
+              </div>
+            ) : null}
+            {governanceStatus.data ? (
+              <div className="space-y-3 rounded-md border p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-sm font-medium">Approval status</div>
+                  <Badge variant={
+                    governanceStatus.data.approval_status === "APPROVED"
+                      ? "success"
+                      : governanceStatus.data.approval_status === "REJECTED" ||
+                          governanceStatus.data.approval_status === "REVIEW_REJECTED"
+                        ? "critical"
+                        : "warning"
+                  }>
+                    {governanceStatus.data.approval_status}
+                  </Badge>
+                </div>
+                <div className="text-xs text-muted-foreground">
+                  {governanceStatus.data.approvals_received} of {governanceStatus.data.approvals_required} required approvals
+                </div>
+                {governanceStatus.data.votes.map((vote) => (
+                  <div key={vote.id} className="text-xs">
+                    {vote.vote} · {vote.approver_user_id} · {vote.rationale}
+                  </div>
+                ))}
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="space-y-1 text-xs font-medium text-muted-foreground">
+                    Approval vote
+                    <select
+                      value={approvalVote}
+                      onChange={(event) => setApprovalVote(event.target.value as "APPROVE" | "REJECT")}
+                      className="h-10 w-full rounded-md border bg-background px-3 text-sm font-normal text-foreground"
+                    >
+                      <option value="APPROVE">Approve</option>
+                      <option value="REJECT">Reject</option>
+                    </select>
+                  </label>
+                  <label className="space-y-1 text-xs font-medium text-muted-foreground">
+                    Approver rationale
+                    <input
+                      value={approvalRationale}
+                      onChange={(event) => setApprovalRationale(event.target.value)}
+                      className="h-10 w-full rounded-md border bg-background px-3 text-sm font-normal text-foreground"
+                      placeholder="Record approval rationale"
+                    />
+                  </label>
+                </div>
+                <Button
+                  variant="outline"
+                  disabled={approvalRationale.trim().length < 3 || castApprovalVote.isPending}
+                  onClick={() => void submitApprovalVote()}
+                >
+                  {castApprovalVote.isPending ? "Recording…" : "6. Cast approval vote"}
+                </Button>
+                <Button
+                  disabled={
+                    governanceStatus.data.approval_status !== "APPROVED" ||
+                    promoteChangeSet.isPending
+                  }
+                  onClick={() => void promotePolicy()}
+                >
+                  {promoteChangeSet.isPending ? "Promoting…" : "7. Promote approved policy"}
+                </Button>
+              </div>
+            ) : null}
+            {promotionRequested && promotionStatus.data ? (
+              <div className="rounded-md border p-3 text-xs">
+                Promotion {promotionStatus.data.promotion.id} · {promotionStatus.data.promotion.status}
+                {promotionStatus.data.promotion.failure_code
+                  ? ` · ${promotionStatus.data.promotion.failure_code}`
+                  : ""}
               </div>
             ) : null}
           </div>
