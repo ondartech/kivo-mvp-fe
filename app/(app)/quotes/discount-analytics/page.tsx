@@ -38,7 +38,7 @@ function thirtyDaysAgo() {
 
 const dimensions: Array<{ value: DiscountAnalytics["group_by"]; label: string }> = [
   { value: "BRANCH", label: "Branch" },
-  { value: "SELLER", label: "Seller" },
+  { value: "PRICING_ACTOR", label: "Pricing actor" },
   { value: "CUSTOMER", label: "Customer" },
   { value: "PRODUCT", label: "Product" },
   { value: "CHANNEL", label: "Sales channel" },
