@@ -89,7 +89,6 @@ export default function DiscountAuthoritySettingsPage() {
   const [review, setReview] = useState<PolicyReview | null>(null);
   const [approvalVote, setApprovalVote] = useState<"APPROVE" | "REJECT">("APPROVE");
   const [approvalRationale, setApprovalRationale] = useState("");
-  const [promotionRequested, setPromotionRequested] = useState(false);
   const createChangeSet = useCreateDiscountAuthorityChangeSet(orgId);
   const editChangeSet = useEditDiscountAuthorityChangeSet(orgId, changeSet?.id ?? "");
   const validateChangeSet = useValidateDiscountAuthorityChangeSet(
@@ -231,7 +230,6 @@ export default function DiscountAuthoritySettingsPage() {
       setReviewAssignment(null);
       setReviewAssignmentId("");
       setReview(null);
-      setPromotionRequested(false);
       toast.success("Discount authority draft saved");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not save policy draft");
@@ -261,7 +259,6 @@ export default function DiscountAuthoritySettingsPage() {
     setReviewAssignment(null);
     setReviewAssignmentId("");
     setReview(null);
-    setPromotionRequested(false);
     setTitle(selected.title);
     setReason(selected.reason);
     setConfigurationText(pretty(candidate.configuration_json));
@@ -422,7 +419,6 @@ export default function DiscountAuthoritySettingsPage() {
         expected_version: changeSet.version,
         review_id: activeReviewId,
       });
-      setPromotionRequested(true);
       toast.success("Policy promotion request submitted");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Policy promotion failed");
