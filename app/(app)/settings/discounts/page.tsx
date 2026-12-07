@@ -501,6 +501,7 @@ export default function DiscountAuthoritySettingsPage() {
               Resume existing draft
               <select
                 value={changeSet?.id ?? ""}
+                disabled={drafts.isLoading || configurations.isLoading}
                 onChange={(event) => event.target.value ? resumeDraft(event.target.value) : startNewDraft()}
                 className="h-10 w-full rounded-md border bg-background px-3 text-sm font-normal text-foreground"
               >
@@ -839,7 +840,7 @@ export default function DiscountAuthoritySettingsPage() {
                 </div>
                 <Button
                   variant="outline"
-                  disabled={approvalRationale.trim().length < 3 || castApprovalVote.isPending}
+                  disabled={governanceStatus.data.approval_status !== "PENDING" || approvalRationale.trim().length < 3 || castApprovalVote.isPending}
                   onClick={() => void submitApprovalVote()}
                 >
                   {castApprovalVote.isPending ? "Recording…" : "6. Cast approval vote"}
