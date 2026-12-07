@@ -433,14 +433,14 @@ export function usePromoteDiscountAuthorityChangeSet(orgId: string, changeSetId:
 }
 
 export function useDiscountPolicyPromotionStatus(orgId: string, changeSetId: string, enabled: boolean) {
-  return useQuery<PolicyPromotionStatus>({
+  return useQuery<PolicyPromotionStatus | null>({
     queryKey: ["discount-policy-promotion", orgId, changeSetId],
     queryFn: async () => {
       const res = await fetchWithAuth(
         `${baseUrl(orgId)}/policies/change-sets/${changeSetId}/promotion`,
         { method: "GET" },
       );
-      return handleRes<PolicyPromotionStatus>(res);
+      return handleRes<PolicyPromotionStatus | null>(res);
     },
     enabled: isUuid(orgId) && isUuid(changeSetId) && enabled,
     retry: false,
