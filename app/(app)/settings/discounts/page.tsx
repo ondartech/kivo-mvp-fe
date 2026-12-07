@@ -12,6 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import {
   useCreateDiscountAuthorityChangeSet,
   useDiscountAuthorityConfigurations,
+  useDiscountAuthorityChangeSets,
   useEditDiscountAuthorityChangeSet,
   useValidateDiscountAuthorityChangeSet,
   type DiscountAuthorityConfiguration,
@@ -33,6 +34,7 @@ function pretty(value: unknown) {
 export default function DiscountAuthoritySettingsPage() {
   const orgId = useActiveOrganizationId() ?? "";
   const configurations = useDiscountAuthorityConfigurations(orgId);
+  const drafts = useDiscountAuthorityChangeSets(orgId);
   const activeConfiguration = useMemo(
     () => configurations.data?.data.find((item) => item.status === "ACTIVE") ?? null,
     [configurations.data?.data],
@@ -134,6 +136,35 @@ export default function DiscountAuthoritySettingsPage() {
     }
   };
 
+  const resumeDraft = (changeSetId: string) => {
+    const selected = drafts.data?.data.find((item) => item.id === changeSetId);
+    if (!selected) {
+      setChangeSet(null);
+      setValidation(null);
+      return;
+    }
+    const candidate = configurations.data?.data.find(
+      (item) => item.id === selected.candidate_configuration_id,
+    );
+    if (!candidate) {
+      toast.error("The draft configuration could not be loaded.");
+      return;
+    }
+    setChangeSet(selected);
+    setValidation(null);
+    setTitle(selected.title);
+    setReason(selected.reason);
+    setConfigurationText(pretty(candidate.configuration_json));
+  };
+
+  const startNewDraft = () => {
+    setChangeSet(null);
+    setValidation(null);
+    setTitle("Discount authority update");
+    setReason("");
+    setConfigurationText(pretty(activeConfiguration?.configuration_json ?? DEFAULT_CONFIGURATION));
+  };
+
   const validateDraft = async () => {
     if (!changeSet) return;
     try {
@@ -217,6 +248,28 @@ export default function DiscountAuthoritySettingsPage() {
               subject identity, selectors, unique priorities, currency-bound amount caps
               and effective windows.
             </p>
+          </div>
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="min-w-64 flex-1 space-y-1 text-xs font-medium text-muted-foreground">
+              Resume existing draft
+              <select
+                value={changeSet?.id ?? ""}
+                onChange={(event) => resumeDraft(event.target.value)}
+                className="h-10 w-full rounded-md border bg-background px-3 text-sm font-normal text-foreground"
+              >
+                <option value="">Start a new draft</option>
+                {(drafts.data?.data ?? []).map((draft) => (
+                  <option key={draft.id} value={draft.id}>
+                    {draft.title} · v{draft.version}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {changeSet ? (
+              <Button size="sm" variant="outline" onClick={startNewDraft}>
+                New draft
+              </Button>
+            ) : null}
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="space-y-1 text-xs font-medium text-muted-foreground">
