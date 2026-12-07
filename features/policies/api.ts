@@ -340,6 +340,25 @@ export function useAssignDiscountPolicyReviewer(orgId: string, changeSetId: stri
   });
 }
 
+export function useLatestDiscountPolicyReviewAssignment(
+  orgId: string,
+  changeSetId: string,
+  enabled: boolean,
+) {
+  return useQuery<PolicyReviewAssignment | null>({
+    queryKey: ["discount-policy-review-assignment", orgId, changeSetId],
+    queryFn: async () => {
+      const res = await fetchWithAuth(
+        `${baseUrl(orgId)}/policies/change-sets/${changeSetId}/review-assignments/latest`,
+        { method: "GET" },
+      );
+      return handleRes<PolicyReviewAssignment | null>(res);
+    },
+    enabled: isUuid(orgId) && isUuid(changeSetId) && enabled,
+    retry: false,
+  });
+}
+
 export function useSubmitDiscountPolicyReview(orgId: string, changeSetId: string) {
   return useMutation<
     PolicyReview,
@@ -363,7 +382,7 @@ export function useSubmitDiscountPolicyReview(orgId: string, changeSetId: string
 }
 
 export function useDiscountPolicyGovernanceStatus(orgId: string, changeSetId: string, enabled: boolean) {
-  return useQuery<PolicyGovernanceStatus>({
+  return useQuery<PolicyGovernanceStatus | null>({
     queryKey: ["discount-policy-governance", orgId, changeSetId],
     queryFn: async () => {
       const res = await fetchWithAuth(
