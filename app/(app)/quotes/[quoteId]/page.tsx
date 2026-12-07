@@ -407,6 +407,11 @@ export default function QuoteDetailPage() {
                                     <span className="ml-1 text-muted-foreground">
                                       {adjustment.application_stage.replaceAll("_", " ").toLowerCase()}
                                     </span>
+                                    {adjustment.offer_component_id ? (
+                                      <span className="ml-1 text-muted-foreground">
+                                        · package component {adjustment.offer_component_id.slice(0, 8)}
+                                      </span>
+                                    ) : null}
                                   </div>
                                 ))}
                                 {line.diagnostics.map((diagnostic) => (
