@@ -322,7 +322,7 @@ export default function QuoteDetailPage() {
             ) : discountPreview.data ? (
               <>
                 <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                  {[
+                  {([
                     ["Basis price", discountPreview.data.list_total],
                     ["Configured price", discountPreview.data.configured_total],
                     ["Selected price", discountPreview.data.selected_total],
@@ -330,7 +330,7 @@ export default function QuoteDetailPage() {
                       `Net discount · ${Number(discountPreview.data.net_discount_percent).toFixed(2)}%`,
                       discountPreview.data.net_discount_amount,
                     ],
-                  ].map(([label, value]) => (
+                  ] as Array<[string, string]>).map(([label, value]) => (
                     <div key={label} className="rounded-md border p-3">
                       <div className="text-xs text-muted-foreground">{label}</div>
                       <div className="mt-1 font-semibold tabular-nums">
