@@ -154,6 +154,7 @@ export function useCreateDiscountAuthorityChangeSet(orgId: string) {
 }
 
 export function useEditDiscountAuthorityChangeSet(orgId: string, changeSetId: string) {
+  const client = useQueryClient();
   return useMutation<
     PolicyChangeSet,
     Error,
@@ -169,6 +170,10 @@ export function useEditDiscountAuthorityChangeSet(orgId: string, changeSetId: st
         },
       );
       return handleRes<PolicyChangeSet>(res);
+    },
+    onSuccess: () => {
+      client.invalidateQueries({ queryKey: ["discount-authority-change-sets", orgId] });
+      client.invalidateQueries({ queryKey: ["discount-authority-configurations", orgId] });
     },
   });
 }
