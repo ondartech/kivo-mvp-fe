@@ -104,9 +104,14 @@ export default function DiscountAnalyticsPage() {
         title="Discount analytics"
         description="Measure configured discounts and approved seller concessions against verified Quote pricing evidence."
         actions={
-          <Button variant="outline" asChild>
-            <Link href="/app/settings/discounts">Discount authority</Link>
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" asChild>
+              <Link href="/app/quotes/discount-operations">Discount operations</Link>
+            </Button>
+            <Button variant="outline" asChild>
+              <Link href="/app/settings/discounts">Discount authority</Link>
+            </Button>
+          </div>
         }
       />
 
