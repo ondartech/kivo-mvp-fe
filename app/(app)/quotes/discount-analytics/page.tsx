@@ -216,6 +216,9 @@ export default function DiscountAnalyticsPage() {
               </Card>
             ))}
           </div>
+          <div className="text-xs text-muted-foreground">
+            {data.concession_request_count} concession requests · {data.approved_concession_count} approved
+          </div>
 
           <div className="grid gap-3 sm:grid-cols-3">
             <Card>
