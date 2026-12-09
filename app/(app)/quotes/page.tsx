@@ -125,6 +125,9 @@ export default function QuotesPage() {
             <Button variant="outline" asChild>
               <Link href="/app/quotes/discount-analytics">Discount analytics</Link>
             </Button>
+            <Button variant="outline" asChild>
+              <Link href="/app/quotes/discount-operations">Discount operations</Link>
+            </Button>
             <Button asChild>
               <Link href="/app/quotes/new">Create quote</Link>
             </Button>
