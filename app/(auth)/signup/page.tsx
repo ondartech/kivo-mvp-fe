@@ -8,12 +8,18 @@ import { Input, Label } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
 import { GoogleButton } from "@/components/auth/GoogleButton";
 import { MicrosoftButton } from "@/components/auth/MicrosoftButton";
-import { beginOAuth, type OAuthProvider } from "@/features/auth/api";
+import {
+  beginOAuth,
+  buildSignupPayload,
+  type OAuthProvider,
+} from "@/features/auth/api";
 import { fetchWithAuth } from "@/lib/api-client";
 import { env } from "@/lib/env";
 
 export default function SignupPage() {
   const router = useRouter();
+  const [firstName, setFirstName] = React.useState("");
+  const [lastName, setLastName] = React.useState("");
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [loading, setLoading] = React.useState(false);
@@ -41,11 +47,16 @@ export default function SignupPage() {
       const res = await fetchWithAuth(`${env.NEXT_PUBLIC_API_URL}/api/v1/auth/signup`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify(buildSignupPayload({
+          email,
+          password,
+          firstName,
+          lastName,
+        })),
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body?.error?.message || "Sign up failed");
-      router.push(`/verify?email=${encodeURIComponent(email)}`);
+      router.push(`/verify?email=${encodeURIComponent(email.trim())}`);
     } catch (e: any) {
       setError(e?.message || "Sign up failed");
     } finally {
@@ -62,8 +73,8 @@ export default function SignupPage() {
             <span className="font-semibold">Kivo</span>
           </div>
           <div>
-            <h1 className="text-lg font-semibold">Create your Kivo account</h1>
-            <p className="text-sm text-muted-foreground">Start tracking what you’re owed.</p>
+            <h1 className="text-lg font-semibold">Create your Ondar account</h1>
+            <p className="text-sm text-muted-foreground">Set up your identity to get started.</p>
           </div>
 
           <div className="space-y-2">
@@ -89,11 +100,41 @@ export default function SignupPage() {
 
           <form onSubmit={handleSubmit} className="space-y-3">
             <div>
+              <Label htmlFor="first-name">First name</Label>
+              <Input
+                id="first-name"
+                type="text"
+                placeholder="Ada"
+                className="mt-1"
+                value={firstName}
+                onChange={(e) => setFirstName(e.target.value)}
+                required
+                minLength={1}
+                maxLength={100}
+                autoComplete="given-name"
+              />
+            </div>
+            <div>
+              <Label htmlFor="last-name">Last name</Label>
+              <Input
+                id="last-name"
+                type="text"
+                placeholder="Okafor"
+                className="mt-1"
+                value={lastName}
+                onChange={(e) => setLastName(e.target.value)}
+                required
+                minLength={1}
+                maxLength={100}
+                autoComplete="family-name"
+              />
+            </div>
+            <div>
               <Label htmlFor="email">Email</Label>
               <Input
                 id="email"
                 type="email"
-                placeholder="sola@acme.ng"
+                placeholder="ada@company.com"
                 className="mt-1"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -110,9 +151,11 @@ export default function SignupPage() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
+                minLength={8}
+                maxLength={128}
                 autoComplete="new-password"
               />
-              <p className="text-xs text-muted-foreground mt-1">At least 8 characters</p>
+              <p className="text-xs text-muted-foreground mt-1">8–128 characters</p>
             </div>
             {error && <p className="text-sm text-red-600" role="alert">{error}</p>}
             <Button type="submit" className="w-full" loading={loading}>
