@@ -6,6 +6,32 @@ import { env } from "@/lib/env";
 const API = env.NEXT_PUBLIC_API_URL.replace(/\/$/, "");
 
 export type OAuthProvider = "google" | "microsoft";
+
+export type SignupPayload = {
+  email: string;
+  password: string;
+  first_name: string;
+  last_name: string;
+};
+
+/**
+ * Keep the browser registration payload aligned with SignupReq.
+ * Phone is deliberately omitted: the backend accepts it as optional, but
+ * account creation does not require a phone number.
+ */
+export function buildSignupPayload(input: {
+  email: string;
+  password: string;
+  firstName: string;
+  lastName: string;
+}): SignupPayload {
+  return {
+    email: input.email.trim(),
+    password: input.password,
+    first_name: input.firstName.trim(),
+    last_name: input.lastName.trim(),
+  };
+}
 export type OAuthStartRes = {
   authorization_url: string;
   state: string;
