@@ -22,10 +22,13 @@ type CoreRoutePolicy = {
 const OPENAPI_SOURCE_BLOB_SHA = "07283ffdc1ed007902a6d44bc825c491d57f4b5e";
 const METHODS = new Set<CoreProxyMethod>(["GET", "POST", "PUT", "PATCH", "DELETE"]);
 const EXCLUDED_PREFIXES = [
-  "/api/v1/auth/",
   "/api/v1/bff/",
   "/control/",
 ];
+const AUTH_PROFILE_PROXY_PATHS = new Set([
+  "/api/v1/auth/me",
+  "/api/v1/auth/methods",
+]);
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
 
 function hasExactBearerSecurity(operation: OpenApiOperation): boolean {
@@ -41,6 +44,7 @@ function excludedPath(path: string): boolean {
   return (
     !path.startsWith("/api/v1/") ||
     path === "/api/v1/auth" ||
+    (path.startsWith("/api/v1/auth/") && !AUTH_PROFILE_PROXY_PATHS.has(path)) ||
     path === "/api/v1/bff" ||
     EXCLUDED_PREFIXES.some((prefix) => path.startsWith(prefix))
   );
