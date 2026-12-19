@@ -157,8 +157,12 @@ export async function createBffSession(
     });
   } catch {
     // The insert may have committed even if its acknowledgement was lost.
-    // Never expose the handle or issue a cookie from an ambiguous create.
-    throw new BffSessionCreationOutcomeAmbiguousError();
+    // Attempt idempotent cleanup, but never expose the handle or issue a cookie.
+    const invalidationConfirmed = await invalidateAmbiguousSessionCreation(
+      sessionId,
+      dependencies,
+    );
+    throw new BffSessionCreationOutcomeAmbiguousError(invalidationConfirmed);
   }
 
   const createdAtMs = Date.parse(record.createdAt);
@@ -166,22 +170,29 @@ export async function createBffSession(
   const idleExpiryMs = Date.parse(record.idleExpiresAt);
   const storedAbsoluteExpiryMs = Date.parse(record.absoluteExpiresAt);
 
-  if (
-    record.sessionId !== sessionId ||
-    record.handleDigest !== handleDigest ||
-    !sameEnvelope(record.credentialEnvelope, credentialEnvelope) ||
-    record.version !== 1 ||
-    record.revokedAt !== null ||
-    record.revocationReason !== null ||
-    !Number.isFinite(createdAtMs) ||
-    !Number.isFinite(lastActivityAtMs) ||
-    !Number.isFinite(idleExpiryMs) ||
-    storedAbsoluteExpiryMs !== requestedCoreExpiry ||
-    lastActivityAtMs < createdAtMs ||
-    idleExpiryMs <= lastActivityAtMs ||
-    idleExpiryMs > storedAbsoluteExpiryMs
-  ) {
-    throw new Error("BFF session store returned an invalid created record");
+  const validCreatedRecord =
+    record !== null &&
+    typeof record === "object" &&
+    record.sessionId === sessionId &&
+    record.handleDigest === handleDigest &&
+    sameEnvelope(record.credentialEnvelope, credentialEnvelope) &&
+    record.version === 1 &&
+    record.revokedAt === null &&
+    record.revocationReason === null &&
+    Number.isFinite(createdAtMs) &&
+    Number.isFinite(lastActivityAtMs) &&
+    Number.isFinite(idleExpiryMs) &&
+    storedAbsoluteExpiryMs === requestedCoreExpiry &&
+    lastActivityAtMs >= createdAtMs &&
+    idleExpiryMs > lastActivityAtMs &&
+    idleExpiryMs <= storedAbsoluteExpiryMs;
+
+  if (!validCreatedRecord) {
+    const invalidationConfirmed = await invalidateAmbiguousSessionCreation(
+      sessionId,
+      dependencies,
+    );
+    throw new BffSessionCreationOutcomeAmbiguousError(invalidationConfirmed);
   }
 
   return {
@@ -267,9 +278,25 @@ export class BffSessionStoreUnavailableError extends Error {
 }
 
 export class BffSessionCreationOutcomeAmbiguousError extends Error {
-  constructor() {
+  readonly sessionInvalidationConfirmed: boolean;
+
+  constructor(sessionInvalidationConfirmed = false) {
     super("BFF session creation outcome is ambiguous; no browser session cookie may be issued");
     this.name = "BffSessionCreationOutcomeAmbiguousError";
+    this.sessionInvalidationConfirmed = sessionInvalidationConfirmed;
+  }
+}
+
+async function invalidateAmbiguousSessionCreation(
+  sessionId: string,
+  dependencies: BffSessionDependencies,
+): Promise<boolean> {
+  try {
+    // The store contract makes this idempotent. A false result is not treated
+    // as proof that a concurrently committing create can never become visible.
+    return await dependencies.store.revoke(sessionId, "security_response");
+  } catch {
+    return false;
   }
 }
 
