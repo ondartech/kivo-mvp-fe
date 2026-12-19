@@ -44,6 +44,7 @@ export type BffSessionRecord = {
   lastActivityAt: string;
   idleExpiresAt: string;
   absoluteExpiresAt: string;
+  /** Credential-generation version; idle activity updates do not advance it. */
   version: number;
   revokedAt: string | null;
   revocationReason: string | null;
@@ -85,14 +86,18 @@ export interface BffSessionStore {
    * Atomic compare-and-swap in one transaction/statement:
    * match sessionId + expectedVersion + active/unexpired state; replace the
    * envelope; set last_activity_at and idle expiry from DB time (capped by
-   * absolute expiry); increment version exactly once. False means no mutation.
+   * absolute expiry); increment the credential version exactly once. False
+   * means the credential generation changed or the session is inactive.
    */
   replaceCredentials(input: ReplaceBffCredentials): Promise<boolean>;
 
   /**
-   * Atomic compare-and-swap using DB time; require active/unexpired state,
-   * increment version exactly once, and set idle expiry to
-   * LEAST(DB now + idleTtlSeconds, absolute_expires_at).
+   * Atomic activity renewal using DB time; require active/unexpired state and
+   * the observed credential version, but do not increment that version. Touch
+   * and credential replacement must not conflict solely because ordinary
+   * activity occurred. Set idle expiry to LEAST(DB now + idleTtlSeconds,
+   * absolute_expires_at). A credential replacement or revocation racing this
+   * operation may cause it to return false.
    */
   touch(
     sessionId: string,
