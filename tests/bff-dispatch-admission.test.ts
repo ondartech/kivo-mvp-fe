@@ -134,4 +134,33 @@ describe("BFF final dispatch admission", () => {
       }),
     );
   });
+
+  it("zeroizes the decrypted credential buffer after a successful dispatch", async () => {
+    const state = dependencies({ admitDispatch: vi.fn(async () => true) });
+    const plaintext = new TextEncoder().encode('{"refresh_token":"opaque"}');
+    state.value.protector.open = vi.fn(async () => plaintext);
+
+    await dispatchWithBffSession(handle, state.value, async ({ credentialPayload }) => {
+      expect(credentialPayload).toBe(plaintext);
+      expect(new TextDecoder().decode(credentialPayload)).toContain("opaque");
+      return "sent";
+    });
+
+    expect([...plaintext]).toEqual(new Array(plaintext.length).fill(0));
+  });
+
+  it("zeroizes the decrypted credential buffer when dispatch throws", async () => {
+    const state = dependencies({ admitDispatch: vi.fn(async () => true) });
+    const plaintext = new TextEncoder().encode('{"refresh_token":"opaque"}');
+    state.value.protector.open = vi.fn(async () => plaintext);
+
+    await expect(
+      dispatchWithBffSession(handle, state.value, async () => {
+        throw new Error("downstream failure");
+      }),
+    ).rejects.toThrow("downstream failure");
+
+    expect([...plaintext]).toEqual(new Array(plaintext.length).fill(0));
+  });
+
 });
