@@ -410,4 +410,26 @@ describe("BFF server-side OAuth flow", () => {
     ).rejects.toMatchObject({ name: "BffOAuthFlowError" });
   });
 
+
+  it("validates the Microsoft authorization endpoint and Core-configured callback URI", async () => {
+    const h = makeHarness();
+    const microsoftCallback = h.dependencies.callbackUris.microsoft;
+    vi.mocked(h.dependencies.core.start).mockResolvedValue({
+      authorization_url:
+        `https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=client&response_type=code&response_mode=query&scope=openid%20profile%20email&redirect_uri=${encodeURIComponent(microsoftCallback)}&state=${STATE}&nonce=${"n".repeat(43)}&code_challenge=${createHash("sha256").update(VERIFIER).digest("base64url")}&code_challenge_method=S256`,
+      state: STATE,
+      code_verifier: VERIFIER,
+    });
+
+    const outcome = await startBffOAuth(
+      "microsoft",
+      h.request,
+      h.response,
+      h.dependencies,
+    );
+
+    expect(outcome.authorizationUrl).toContain("login.microsoftonline.com");
+    expect(h.dependencies.core.start).toHaveBeenCalledWith("microsoft", microsoftCallback);
+  });
+
 });
