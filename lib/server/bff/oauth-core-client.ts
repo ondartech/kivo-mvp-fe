@@ -40,6 +40,7 @@ function validateBaseUrl(value: string): URL {
     (url.protocol !== "https:" && !localHttp) ||
     url.username ||
     url.password ||
+    (url.pathname !== "/" && url.pathname !== "") ||
     url.search ||
     url.hash
   ) {
@@ -55,7 +56,9 @@ function boundedString(value: unknown, min: number, max: number): value is strin
 
 async function readJson(response: Response): Promise<unknown> {
   const text = await response.text();
-  if (text.length > MAX_RESPONSE_BYTES) throw new BffOAuthCoreClientError();
+  if (new TextEncoder().encode(text).byteLength > MAX_RESPONSE_BYTES) {
+    throw new BffOAuthCoreClientError();
+  }
   try {
     return JSON.parse(text) as unknown;
   } catch {
