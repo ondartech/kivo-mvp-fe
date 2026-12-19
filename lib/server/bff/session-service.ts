@@ -257,37 +257,40 @@ export async function readBffCredentialPayload(
  * during lookup. The store must atomically reject stale writers and update the
  * envelope, activity timestamp, idle expiry and version as one operation.
  */
+export type BffCredentialReplacementFailureStage =
+  | "credential_protection"
+  | "store_commit"
+  | "stale_compare_and_swap";
+
 export class BffCredentialReplacementOutcomeAmbiguousError extends Error {
   readonly sessionInvalidationConfirmed: boolean;
-  readonly invalidationError: unknown;
+  readonly failureStage: BffCredentialReplacementFailureStage;
 
-  constructor(
-    message: string,
-    options: {
-      cause: unknown;
-      sessionInvalidationConfirmed: boolean;
-      invalidationError?: unknown;
-    },
-  ) {
-    super(message, { cause: options.cause });
+  constructor(options: {
+    failureStage: BffCredentialReplacementFailureStage;
+    sessionInvalidationConfirmed: boolean;
+  }) {
+    super(
+      "BFF credential replacement outcome is ambiguous; the session must be invalidated and the browser must reauthenticate",
+    );
     this.name = "BffCredentialReplacementOutcomeAmbiguousError";
+    this.failureStage = options.failureStage;
     this.sessionInvalidationConfirmed = options.sessionInvalidationConfirmed;
-    this.invalidationError = options.invalidationError;
   }
 }
 
 async function invalidateAfterCredentialReplacementFailure(
   sessionId: string,
   dependencies: BffSessionDependencies,
-): Promise<{ confirmed: boolean; error?: unknown }> {
+): Promise<boolean> {
   try {
-    const confirmed = await dependencies.store.revoke(
+    return await dependencies.store.revoke(
       sessionId,
       "credential_store_outcome_ambiguous",
     );
-    return { confirmed };
-  } catch (error) {
-    return { confirmed: false, error };
+  } catch {
+    // Never attach storage/provider exception details to a caller-visible error.
+    return false;
   }
 }
 
@@ -316,18 +319,14 @@ export async function replaceBffCredentialPayload(
     // This operation follows a successful remote credential rotation. Even
     // though the BFF store was not mutated, the predecessor Core refresh token
     // may already be consumed, so the old server-side pair is no longer safe.
-    const invalidation = await invalidateAfterCredentialReplacementFailure(
+    const invalidationConfirmed = await invalidateAfterCredentialReplacementFailure(
       record.sessionId,
       dependencies,
     );
-    throw new BffCredentialReplacementOutcomeAmbiguousError(
-      "BFF credential protection failed after Core credential rotation; the session must be invalidated and the browser must reauthenticate",
-      {
-        cause: error,
-        sessionInvalidationConfirmed: invalidation.confirmed,
-        invalidationError: invalidation.error,
-      },
-    );
+    throw new BffCredentialReplacementOutcomeAmbiguousError({
+      failureStage: "credential_protection",
+      sessionInvalidationConfirmed: invalidationConfirmed,
+    });
   }
 
   let replaced: boolean;
@@ -339,18 +338,14 @@ export async function replaceBffCredentialPayload(
       idleTtlSeconds: getIdleTtl(dependencies),
     });
   } catch (error) {
-    const invalidation = await invalidateAfterCredentialReplacementFailure(
+    const invalidationConfirmed = await invalidateAfterCredentialReplacementFailure(
       record.sessionId,
       dependencies,
     );
-    throw new BffCredentialReplacementOutcomeAmbiguousError(
-      "BFF credential replacement outcome is ambiguous; the session must be invalidated and the browser must reauthenticate",
-      {
-        cause: error,
-        sessionInvalidationConfirmed: invalidation.confirmed,
-        invalidationError: invalidation.error,
-      },
-    );
+    throw new BffCredentialReplacementOutcomeAmbiguousError({
+      failureStage: "store_commit",
+      sessionInvalidationConfirmed: invalidationConfirmed,
+    });
   }
 
   if (replaced) return true;
@@ -358,19 +353,15 @@ export async function replaceBffCredentialPayload(
   // A stale CAS after a remote refresh can leave the BFF unable to prove which
   // Core credential generation is durable. Revoke rather than retain a
   // potentially unusable predecessor credential pair.
-  const invalidation = await invalidateAfterCredentialReplacementFailure(
+  const invalidationConfirmed = await invalidateAfterCredentialReplacementFailure(
     record.sessionId,
     dependencies,
   );
-  if (!invalidation.confirmed) {
-    throw new BffCredentialReplacementOutcomeAmbiguousError(
-      "BFF credential replacement lost its version race and session invalidation was not confirmed",
-      {
-        cause: new Error("Credential replacement compare-and-swap returned false"),
-        sessionInvalidationConfirmed: false,
-        invalidationError: invalidation.error,
-      },
-    );
+  if (!invalidationConfirmed) {
+    throw new BffCredentialReplacementOutcomeAmbiguousError({
+      failureStage: "stale_compare_and_swap",
+      sessionInvalidationConfirmed: false,
+    });
   }
 
   return false;
