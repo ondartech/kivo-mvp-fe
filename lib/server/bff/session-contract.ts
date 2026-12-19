@@ -52,7 +52,6 @@ export interface BffSessionStore {
    */
   findActiveByDigest(
     handleDigest: string,
-    now: string,
   ): Promise<BffSessionRecord | null>;
 
   /**
