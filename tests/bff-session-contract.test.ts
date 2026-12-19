@@ -22,21 +22,21 @@ describe("BFF server-side session contract", () => {
 
   it("uses a keyed digest rather than persisting the raw browser handle", () => {
     const handle = createBffSessionHandle();
-    const key = "k".repeat(32);
+    const key = Buffer.alloc(32, 0x6b);
 
     const digest = digestBffSessionHandle(handle, key);
 
     expect(digest).toMatch(/^[a-f0-9]{64}$/);
     expect(digest).not.toBe(handle);
     expect(digestBffSessionHandle(handle, key)).toBe(digest);
-    expect(digestBffSessionHandle(handle, "z".repeat(32))).not.toBe(digest);
+    expect(digestBffSessionHandle(handle, Buffer.alloc(32, 0x7a))).not.toBe(digest);
   });
 
   it("rejects malformed or non-canonical handles before lookup", () => {
-    expect(() => digestBffSessionHandle("not-a-session", "k".repeat(32))).toThrow(
+    expect(() => digestBffSessionHandle("not-a-session", Buffer.alloc(32, 0x6b))).toThrow(
       "Invalid BFF session handle",
     );
-    expect(() => digestBffSessionHandle("A".repeat(43), "k".repeat(32))).toThrow(
+    expect(() => digestBffSessionHandle("A".repeat(43), Buffer.alloc(32, 0x6b))).toThrow(
       "Invalid BFF session handle",
     );
   });
