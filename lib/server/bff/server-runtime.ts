@@ -1,0 +1,87 @@
+import { createAesGcmBffCredentialProtector } from "@/lib/server/bff/bff-credential-protector";
+import {
+  createBffCoreSessionClient,
+  type BffWorkloadTokenProvider,
+} from "@/lib/server/bff/bff-core-session-client";
+import { createBffOAuthCoreClient } from "@/lib/server/bff/oauth-core-client";
+import { createBffOAuthRouteHandlers } from "@/lib/server/bff/oauth-route-handlers";
+import { createAesGcmOAuthTransactionProtector } from "@/lib/server/bff/oauth-transaction-protector";
+import type { BffOAuthProvider } from "@/lib/server/bff/oauth-flow";
+import { createBffRuntime, type BffRuntime } from "@/lib/server/bff/runtime";
+
+type FetchLike = (input: URL, init: RequestInit) => Promise<Response>;
+
+export type BffServerRuntimeOptions = {
+  coreBaseUrl: string;
+  callbackUris: Record<BffOAuthProvider, string>;
+  lookupKey: Uint8Array;
+  workloadTokenProvider: BffWorkloadTokenProvider;
+  credentialProtection: {
+    activeKeyId: string;
+    keys: ReadonlyMap<string, Uint8Array>;
+  };
+  oauthTransactionProtection: {
+    activeKeyId: string;
+    keys: ReadonlyMap<string, Uint8Array>;
+  };
+  fetch?: FetchLike;
+  timeoutMs?: number;
+  now?: () => Date;
+};
+
+/**
+ * Explicit server composition for the browser BFF.
+ *
+ * All cryptographic key material, the Core workload token issuer, Core URL
+ * and provider callback URIs are supplied by the host runtime. This module
+ * reads no environment variables, creates no process-local persistence,
+ * and does not mount routes or select an Azure-specific identity mechanism.
+ */
+export function createBffServerRuntime(options: BffServerRuntimeOptions): {
+  sessions: BffRuntime;
+  oauth: ReturnType<typeof createBffOAuthRouteHandlers>;
+} {
+  if (
+    !options ||
+    !(options.lookupKey instanceof Uint8Array) ||
+    options.lookupKey.byteLength < 32 ||
+    !options.workloadTokenProvider
+  ) {
+    throw new Error("BFF server runtime dependencies are incomplete");
+  }
+
+  const sessionStore = createBffCoreSessionClient({
+    baseUrl: options.coreBaseUrl,
+    tokenProvider: options.workloadTokenProvider,
+    fetch: options.fetch,
+    timeoutMs: options.timeoutMs,
+  });
+  const credentialProtector = createAesGcmBffCredentialProtector(
+    options.credentialProtection,
+  );
+  const sessions = createBffRuntime({
+    store: sessionStore,
+    protector: credentialProtector,
+    lookupKey: options.lookupKey,
+    now: options.now,
+    idleTtlSeconds: 604_800,
+  });
+
+  const oauthCore = createBffOAuthCoreClient({
+    baseUrl: options.coreBaseUrl,
+    fetch: options.fetch,
+    timeoutMs: options.timeoutMs,
+  });
+  const transactionProtector = createAesGcmOAuthTransactionProtector(
+    options.oauthTransactionProtection,
+  );
+  const oauth = createBffOAuthRouteHandlers({
+    core: oauthCore,
+    transactionProtector,
+    sessions,
+    callbackUris: options.callbackUris,
+    now: options.now ? () => options.now!().getTime() : undefined,
+  });
+
+  return Object.freeze({ sessions, oauth });
+}
