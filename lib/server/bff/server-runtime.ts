@@ -1,5 +1,3 @@
-import "server-only";
-
 import { createAesGcmBffCredentialProtector } from "@/lib/server/bff/bff-credential-protector";
 import {
   createBffCoreSessionClient,
