@@ -1,0 +1,129 @@
+import { describe, expect, it, vi } from "vitest";
+
+import type { BffSessionRecord, BffSessionStore } from "@/lib/server/bff/session-contract";
+import {
+  BffCredentialReadError,
+  BffSessionStoreUnavailableError,
+} from "@/lib/server/bff/session-service";
+import {
+  admitBffDispatch,
+  type BffDispatchAdmissionStore,
+} from "@/lib/server/bff/dispatch-admission";
+
+const record: BffSessionRecord = {
+  sessionId: "session-1",
+  handleDigest: "a".repeat(64),
+  credentialEnvelope: {
+    version: 1,
+    keyId: "test-key",
+    algorithm: "TEST-AEAD",
+    ciphertext: "opaque-ciphertext",
+  },
+  createdAt: "2026-12-19T10:00:00.000Z",
+  lastActivityAt: "2026-12-19T10:00:00.000Z",
+  idleExpiresAt: "2026-12-20T10:00:00.000Z",
+  absoluteExpiresAt: "2026-12-26T10:00:00.000Z",
+  version: 7,
+  revokedAt: null,
+  revocationReason: null,
+};
+const handle = Buffer.alloc(32, 0x42).toString("base64url");
+
+function dependencies(admissionStore: BffDispatchAdmissionStore) {
+  const order: string[] = [];
+  const store: BffSessionStore = {
+    create: vi.fn(),
+    findActiveByDigest: vi.fn(async () => record),
+    replaceCredentials: vi.fn(),
+    touch: vi.fn(),
+    revoke: vi.fn(),
+  };
+  const protector = {
+    seal: vi.fn(),
+    open: vi.fn(async () => {
+      order.push("decrypt");
+      return new TextEncoder().encode('{"refresh_token":"opaque"}');
+    }),
+  };
+  return {
+    order,
+    value: {
+      store,
+      protector,
+      lookupKey: Buffer.alloc(32, 0x5a),
+      admissionStore,
+    },
+  };
+}
+
+describe("BFF final dispatch admission", () => {
+  it("decrypts first and durably admits immediately before returning credentials", async () => {
+    const state = dependencies({
+      admitDispatch: vi.fn(async (input) => {
+        state.order.push("admit");
+        expect(input.sessionId).toBe(record.sessionId);
+        expect(input.expectedCredentialVersion).toBe(7);
+        expect(input.dispatchId).toBeTruthy();
+        return true;
+      }),
+    });
+
+    const result = await admitBffDispatch(handle, state.value);
+    expect(state.order).toEqual(["decrypt", "admit"]);
+    expect(result).toMatchObject({
+      sessionId: record.sessionId,
+      credentialVersion: 7,
+      credentialPayload: expect.any(Uint8Array),
+      dispatchId: expect.any(String),
+    });
+  });
+
+  it("withholds credentials when revocation wins before admission", async () => {
+    const state = dependencies({
+      admitDispatch: vi.fn(async () => false),
+    });
+
+    await expect(admitBffDispatch(handle, state.value)).resolves.toBeNull();
+    expect(state.value.admissionStore.admitDispatch).toHaveBeenCalledOnce();
+  });
+
+  it("fails closed when the durable admission store is unavailable", async () => {
+    const state = dependencies({
+      admitDispatch: vi.fn(async () => {
+        throw new Error("database password=secret");
+      }),
+    });
+
+    await expect(admitBffDispatch(handle, state.value)).rejects.toBeInstanceOf(
+      BffSessionStoreUnavailableError,
+    );
+  });
+
+  it("does not admit when credential decryption fails", async () => {
+    const state = dependencies({
+      admitDispatch: vi.fn(async () => true),
+    });
+    state.value.protector.open = vi.fn(async () => {
+      throw new Error("key-provider diagnostic secret");
+    });
+
+    await expect(admitBffDispatch(handle, state.value)).rejects.toBeInstanceOf(
+      BffCredentialReadError,
+    );
+    expect(state.value.admissionStore.admitDispatch).not.toHaveBeenCalled();
+  });
+
+  it("passes the observed credential generation so a stale refresh cannot dispatch", async () => {
+    const state = dependencies({
+      admitDispatch: vi.fn(async (input) => input.expectedCredentialVersion === 6),
+    });
+
+    await expect(admitBffDispatch(handle, state.value)).resolves.toBeNull();
+    expect(state.value.admissionStore.admitDispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionId: record.sessionId,
+        expectedCredentialVersion: 7,
+      }),
+    );
+  });
+});
