@@ -11,6 +11,7 @@ import {
   type ReplaceBffCredentials,
 } from "@/lib/server/bff/session-contract";
 import {
+  BffCredentialReadError,
   createBffSession,
   readBffCredentialPayload,
   replaceBffCredentialPayload,
@@ -328,9 +329,18 @@ describe("BFF session lifecycle service", () => {
       }),
     };
 
-    await expect(
-      readBffCredentialPayload(created.handle, { ...deps, protector: failingProtector }),
-    ).rejects.toThrow("authentication tag mismatch");
+    let captured: unknown;
+    try {
+      await readBffCredentialPayload(created.handle, { ...deps, protector: failingProtector });
+    } catch (error) {
+      captured = error;
+    }
+
+    expect(captured).toBeInstanceOf(BffCredentialReadError);
+    expect(captured).toMatchObject({ name: "BffCredentialReadError" });
+    expect((captured as Error).message).toBe("BFF credentials are temporarily unavailable");
+    expect((captured as Error).message).not.toContain("authentication tag mismatch");
+    expect(Object.getOwnPropertyNames(captured as object)).not.toContain("cause");
   });
 
   it("replaces credentials with an atomic expected-version update", async () => {
