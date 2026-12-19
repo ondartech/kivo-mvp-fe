@@ -25,11 +25,11 @@ function parseCookies(header: string | null): Map<string, string | undefined> {
     if (separator <= 0) continue;
     const name = segment.slice(0, separator).trim();
     const value = segment.slice(separator + 1).trim();
-    if (!name || name.length > 128 || value.length > 4096) continue;
+    if (!name || name.length > 192) continue;
     if (values.has(name)) {
       values.set(name, undefined);
     } else {
-      values.set(name, value);
+      values.set(name, value.length <= 4096 ? value : undefined);
     }
   }
   return values;
