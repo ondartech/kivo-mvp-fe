@@ -31,11 +31,10 @@ export type BffDispatchAdmissionDependencies = BffSessionDependencies & {
   admissionStore: BffDispatchAdmissionStore;
 };
 
-export type AdmittedBffDispatch = {
+export type BffDispatchAdmissionReceipt = {
   dispatchId: string;
   sessionId: string;
   credentialVersion: number;
-  credentialPayload: Uint8Array;
 };
 
 /**
@@ -44,10 +43,10 @@ export type AdmittedBffDispatch = {
  * A successful return is an admission receipt, not proof that the network
  * request was sent or completed.
  */
-export async function admitBffDispatch(
+async function admitBffDispatch(
   handle: string | null | undefined,
   dependencies: BffDispatchAdmissionDependencies,
-): Promise<AdmittedBffDispatch | null> {
+): Promise<{ receipt: BffDispatchAdmissionReceipt; credentialPayload: Uint8Array } | null> {
   const record = await resolveBffSession(handle, dependencies);
   if (!record) return null;
 
@@ -85,9 +84,38 @@ export async function admitBffDispatch(
   if (!admitted) return null;
 
   return {
-    dispatchId,
-    sessionId: record.sessionId,
-    credentialVersion: record.version,
+    receipt: {
+      dispatchId,
+      sessionId: record.sessionId,
+      credentialVersion: record.version,
+    },
     credentialPayload,
   };
+}
+
+/**
+ * Invoke the downstream dispatcher immediately after durable admission, without
+ * returning the credential payload to an intermediate route layer. The callback
+ * must initiate the network request synchronously when invoked; it must not
+ * enqueue the credentials for later dispatch. Any queued retry must call this
+ * boundary again and obtain a fresh admission.
+ */
+export async function dispatchWithBffSession<T>(
+  handle: string | null | undefined,
+  dependencies: BffDispatchAdmissionDependencies,
+  dispatch: (input: {
+    credentialPayload: Uint8Array;
+    admission: BffDispatchAdmissionReceipt;
+  }) => Promise<T>,
+): Promise<{ admission: BffDispatchAdmissionReceipt; result: T } | null> {
+  const admitted = await admitBffDispatch(handle, dependencies);
+  if (!admitted) return null;
+
+  // Deliberately no await or other asynchronous work between admission and
+  // invoking the dispatcher. The callback invocation is the dispatch boundary.
+  const result = await dispatch({
+    credentialPayload: admitted.credentialPayload,
+    admission: admitted.receipt,
+  });
+  return { admission: admitted.receipt, result };
 }
