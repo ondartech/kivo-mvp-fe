@@ -114,6 +114,33 @@ describe("BFF session lifecycle service", () => {
     await expect(resolveBffSession(null, dependencies(store))).resolves.toBeNull();
   });
 
+  it("rejects store records that do not match the requested handle digest", async () => {
+    const { store } = makeStore();
+    const created = await createBffSession(
+      { credentialEnvelope: ENVELOPE },
+      dependencies(store),
+    );
+    const mismatchedStore = {
+      ...store,
+      findActiveByDigest: vi.fn(async () => ({
+        sessionId: created.sessionId,
+        handleDigest: "0".repeat(64),
+        credentialEnvelope: ENVELOPE,
+        createdAt: NOW.toISOString(),
+        lastActivityAt: NOW.toISOString(),
+        idleExpiresAt: "2026-12-26T10:00:00.000Z",
+        absoluteExpiresAt: "2026-12-26T10:00:00.000Z",
+        version: 1,
+        revokedAt: null,
+        revocationReason: null,
+      })),
+    } satisfies BffSessionStore;
+
+    await expect(
+      resolveBffSession(created.handle, dependencies(mismatchedStore)),
+    ).resolves.toBeNull();
+  });
+
   it("rejects records that have expired or are already revoked", async () => {
     const { store, getSaved } = makeStore();
     const created = await createBffSession(
