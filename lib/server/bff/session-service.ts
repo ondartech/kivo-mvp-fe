@@ -157,7 +157,7 @@ export async function createBffSession(
   if (
     record.sessionId !== sessionId ||
     record.handleDigest !== handleDigest ||
-    record.credentialEnvelope !== credentialEnvelope ||
+    !sameEnvelope(record.credentialEnvelope, credentialEnvelope) ||
     record.version !== 1 ||
     record.revokedAt !== null ||
     record.revocationReason !== null ||
