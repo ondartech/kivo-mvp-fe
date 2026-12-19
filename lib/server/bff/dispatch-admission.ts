@@ -113,9 +113,16 @@ export async function dispatchWithBffSession<T>(
 
   // Deliberately no await or other asynchronous work between admission and
   // invoking the dispatcher. The callback invocation is the dispatch boundary.
-  const result = await dispatch({
-    credentialPayload: admitted.credentialPayload,
-    admission: admitted.receipt,
-  });
-  return { admission: admitted.receipt, result };
+  try {
+    const result = await dispatch({
+      credentialPayload: admitted.credentialPayload,
+      admission: admitted.receipt,
+    });
+    return { admission: admitted.receipt, result };
+  } finally {
+    // Best-effort zeroization of the exact plaintext buffer owned by this
+    // boundary. Dispatchers must not retain or copy credentials beyond the
+    // lifetime of the downstream operation.
+    admitted.credentialPayload.fill(0);
+  }
 }
