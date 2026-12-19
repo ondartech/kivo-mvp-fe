@@ -96,7 +96,7 @@ function parseEnvelope(value: unknown): BffCredentialEnvelope {
     value.version !== 1 ||
     !isBoundedString(value.key_id, 1, 128) ||
     !isBoundedString(value.algorithm, 1, 64) ||
-    !isBoundedString(value.ciphertext, 16, 131072)
+    !isBoundedString(value.ciphertext, 16, 65536)
   ) {
     throw new BffCoreSessionClientError();
   }
@@ -114,7 +114,7 @@ function toEnvelope(value: BffCredentialEnvelope): Record<string, unknown> {
     value.version !== 1 ||
     !isBoundedString(value.keyId, 1, 128) ||
     !isBoundedString(value.algorithm, 1, 64) ||
-    !isBoundedString(value.ciphertext, 16, 131072)
+    !isBoundedString(value.ciphertext, 16, 65536)
   ) {
     throw new BffCoreSessionClientError();
   }
@@ -140,7 +140,19 @@ function parseRecord(value: unknown): BffSessionRecord {
     !Number.isSafeInteger(value.version) ||
     (value.version as number) < 1 ||
     !(value.revoked_at === null || isTimestamp(value.revoked_at)) ||
-    !(value.revocation_reason === null || isBoundedString(value.revocation_reason, 1, 64))
+    !(value.revocation_reason === null || isBoundedString(value.revocation_reason, 1, 64)) ||
+    (value.revoked_at === null) !== (value.revocation_reason === null)
+  ) {
+    throw new BffCoreSessionClientError();
+  }
+  const createdAt = Date.parse(value.created_at);
+  const lastActivityAt = Date.parse(value.last_activity_at);
+  const idleExpiresAt = Date.parse(value.idle_expires_at);
+  const absoluteExpiresAt = Date.parse(value.absolute_expires_at);
+  if (
+    lastActivityAt < createdAt ||
+    idleExpiresAt <= lastActivityAt ||
+    idleExpiresAt > absoluteExpiresAt
   ) {
     throw new BffCoreSessionClientError();
   }
@@ -329,8 +341,7 @@ export function createBffCoreSessionClient(
         !Number.isSafeInteger(expectedVersion) ||
         expectedVersion < 1 ||
         !Number.isSafeInteger(idleTtlSeconds) ||
-        idleTtlSeconds < 1 ||
-        idleTtlSeconds > 604_800
+        idleTtlSeconds !== 604_800
       ) {
         return false;
       }
@@ -351,8 +362,11 @@ export function createBffCoreSessionClient(
       );
     },
 
-    async revoke(sessionId: string, reason: BffSessionRevocationReason): Promise<boolean> {
-      if (!UUID_PATTERN.test(sessionId) || !REVOCATION_REASONS.has(reason)) return false;
+    async revoke(sessionId: string, reason: string): Promise<boolean> {
+      if (
+        !UUID_PATTERN.test(sessionId) ||
+        !REVOCATION_REASONS.has(reason as BffSessionRevocationReason)
+      ) return false;
       const result = await request(
         "bff.session.revoke",
         `/api/v1/bff/sessions/${encodeURIComponent(sessionId)}/revoke`,
