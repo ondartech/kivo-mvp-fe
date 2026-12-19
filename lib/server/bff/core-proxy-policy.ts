@@ -53,7 +53,7 @@ function buildPolicies(): CoreRoutePolicy[] {
 
   for (const [template, operations] of Object.entries(paths)) {
     if (excludedPath(template)) continue;
-    const segments = template.split("/").filter(Boolean);
+    const segments = template.split("/").filter(Boolean).slice(2);
     if (!segments.length) continue;
 
     for (const [methodValue, operation] of Object.entries(operations)) {
