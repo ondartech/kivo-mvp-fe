@@ -1,5 +1,3 @@
-import "server-only";
-
 import openApi from "@/generated/openapi.json";
 
 export type CoreProxyMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
