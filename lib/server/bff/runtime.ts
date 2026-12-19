@@ -8,7 +8,11 @@ import type {
   BffRouteRequest,
   BffRouteResponse,
 } from "@/lib/server/bff/session-route-boundary";
-import type { BffDispatchAdmissionDependencies } from "@/lib/server/bff/dispatch-admission";
+import type {
+  BffDispatchAdmissionDependencies,
+  BffDispatchAdmissionStore,
+} from "@/lib/server/bff/dispatch-admission";
+import type { BffSessionStore } from "@/lib/server/bff/session-contract";
 import {
   dispatchWithBffSession,
   type BffDispatchAdmissionReceipt,
@@ -20,7 +24,16 @@ import type { CreateBffSessionInput } from "@/lib/server/bff/session-service";
  * composition root after concrete adapters and secret material are available.
  * Never store it on globalThis or fall back to process-local state.
  */
-export type BffRuntimeDependencies = BffDispatchAdmissionDependencies;
+export type BffRuntimeDependencies = Omit<
+  BffDispatchAdmissionDependencies,
+  "admissionStore"
+> & {
+  /**
+   * One concrete adapter must implement both interfaces so admission and
+   * revocation can serialize against the same durable session record.
+   */
+  store: BffSessionStore & BffDispatchAdmissionStore;
+};
 
 export type BffRuntime = {
   createSession(
@@ -60,6 +73,11 @@ export function createBffRuntime(
     throw new Error("BFF runtime dependencies are incomplete");
   }
 
+  const dispatchDependencies: BffDispatchAdmissionDependencies = {
+    ...dependencies,
+    admissionStore: dependencies.store,
+  };
+
   const runtime: BffRuntime = {
     createSession: (input, response) =>
       createBffSessionForResponse(input, dependencies, response),
@@ -68,7 +86,7 @@ export function createBffRuntime(
     revokeSession: (request, response) =>
       revokeBffSessionFromRequest(request, response, dependencies),
     dispatch: (handle, dispatch) =>
-      dispatchWithBffSession(handle, dependencies, dispatch),
+      dispatchWithBffSession(handle, dispatchDependencies, dispatch),
   };
   return Object.freeze(runtime);
 }
