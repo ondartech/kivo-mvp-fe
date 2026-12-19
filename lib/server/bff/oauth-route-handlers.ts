@@ -96,8 +96,25 @@ function validProvider(value: string): value is BffOAuthProvider {
   return value === "google" || value === "microsoft";
 }
 
-function callbackLocation(callbackUri: string, path: string): URL {
+function safeCallbackUri(callbackUri: string): URL {
   const base = new URL(callbackUri);
+  const localHttp =
+    base.protocol === "http:" &&
+    (base.hostname === "localhost" || base.hostname === "127.0.0.1");
+  if (
+    (base.protocol !== "https:" && !localHttp) ||
+    base.username ||
+    base.password ||
+    base.search ||
+    base.hash
+  ) {
+    throw new Error("OAuth callback configuration is invalid");
+  }
+  return base;
+}
+
+function callbackLocation(callbackUri: string, path: string): URL {
+  const base = safeCallbackUri(callbackUri);
   return new URL(path, base.origin);
 }
 
@@ -174,7 +191,7 @@ export function createBffOAuthRouteHandlers(dependencies: BffOAuthDependencies) 
 
       let expectedCallback: URL | null = null;
       try {
-        expectedCallback = new URL(dependencies.callbackUris[providerValue]);
+        expectedCallback = safeCallbackUri(dependencies.callbackUris[providerValue]);
       } catch {
         expectedCallback = null;
       }
