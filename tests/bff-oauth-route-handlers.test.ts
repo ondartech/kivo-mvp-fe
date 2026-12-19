@@ -130,4 +130,22 @@ describe("BFF OAuth route handlers", () => {
     );
     expect(dependencies.core.exchange).not.toHaveBeenCalled();
   });
+
+  it("rejects duplicate OAuth transaction cookies as ambiguous", async () => {
+    const dependencies = makeDependencies();
+    const handlers = createBffOAuthRouteHandlers(dependencies);
+    const response = await handlers.callback(
+      new Request(`${CALLBACK}?code=one-time-code&state=${STATE}`, {
+        headers: { Cookie: `${COOKIE}=first;${COOKIE}=second` },
+      }),
+      "google",
+    );
+
+    expect(response.status).toBe(303);
+    expect(response.headers.get("Location")).toBe(
+      "https://app.getondar.com/login?error=OAUTH_FAILED",
+    );
+    expect(dependencies.core.exchange).not.toHaveBeenCalled();
+  });
+
 });
