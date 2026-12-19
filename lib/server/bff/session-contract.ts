@@ -29,7 +29,11 @@ export type BffSessionRecord = {
 export type CreateBffSession = Omit<
   BffSessionRecord,
   "version" | "revokedAt" | "revocationReason"
->;
+> & {
+  version: 1;
+  revokedAt: null;
+  revocationReason: null;
+};
 
 export type ReplaceBffCredentials = {
   sessionId: string;
