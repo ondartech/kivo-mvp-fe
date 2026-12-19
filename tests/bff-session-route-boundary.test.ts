@@ -225,6 +225,38 @@ describe("BFF session route composition boundary", () => {
     expect(order).toEqual(["revoke", "clear"]);
   });
 
+  it("does not clear the cookie when the durable revoke operation fails", async () => {
+    const deps = makeDependencies({
+      revoke: vi.fn(async () => {
+        throw new Error("database host=internal password=secret");
+      }),
+    });
+    const createdResponse = {
+      cookies: {
+        set: vi.fn((_name: string, _value: string, _options: unknown) => undefined),
+      },
+    };
+    await createBffSessionForResponse(
+      { credentialPayload: PAYLOAD },
+      deps,
+      createdResponse,
+    );
+    const handle = createdResponse.cookies.set.mock.calls[0][1];
+    const logoutResponse = { cookies: { set: vi.fn() } };
+
+    await expect(
+      revokeBffSessionFromRequest(
+        requestWithHandle(handle),
+        logoutResponse,
+        deps,
+      ),
+    ).rejects.toMatchObject({
+      name: "BffSessionStoreUnavailableError",
+      message: "BFF session state is temporarily unavailable",
+    });
+    expect(logoutResponse.cookies.set).not.toHaveBeenCalled();
+  });
+
   it("does not clear the cookie when durable revocation is unavailable", async () => {
     const deps = makeDependencies({
       findActiveByDigest: vi.fn(async () => {
