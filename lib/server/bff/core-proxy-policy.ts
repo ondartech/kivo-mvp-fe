@@ -19,6 +19,7 @@ type CoreRoutePolicy = {
   contentTypes: ReadonlySet<string>;
 };
 
+const OPENAPI_SOURCE_BLOB_SHA = "07283ffdc1ed007902a6d44bc825c491d57f4b5e";
 const METHODS = new Set<CoreProxyMethod>(["GET", "POST", "PUT", "PATCH", "DELETE"]);
 const EXCLUDED_PREFIXES = [
   "/api/v1/auth/",
@@ -157,10 +158,12 @@ export function resolveCoreProxyOperation(
 
 export function coreProxyPolicySummary(): {
   operationCount: number;
+  sourceBlobSha: string;
   excludedPrefixes: readonly string[];
 } {
   return {
     operationCount: POLICIES.length,
+    sourceBlobSha: OPENAPI_SOURCE_BLOB_SHA,
     excludedPrefixes: EXCLUDED_PREFIXES,
   };
 }
