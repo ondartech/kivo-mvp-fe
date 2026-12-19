@@ -12,6 +12,8 @@ import {
 } from "@/lib/server/bff/session-contract";
 import {
   BffCredentialReadError,
+  BffSessionCreationOutcomeAmbiguousError,
+  BffSessionStoreUnavailableError,
   createBffSession,
   readBffCredentialPayload,
   replaceBffCredentialPayload,
@@ -615,6 +617,77 @@ describe("BFF session lifecycle service", () => {
     } satisfies BffSessionStore;
     await expect(
       resolveBffSession(handle, dependencies(failingStore, protector)),
-    ).rejects.toThrow("store unavailable");
+    ).rejects.toMatchObject({
+      name: "BffSessionStoreUnavailableError",
+      message: "BFF session state is temporarily unavailable",
+    });
+  });
+
+  it("sanitizes an ambiguous durable-create failure and never returns a browser handle", async () => {
+    const { store } = makeStore();
+    const { protector } = makeProtector();
+    const failingStore = {
+      ...store,
+      create: vi.fn(async (_input: CreateBffSession) => {
+        throw new Error("postgres password=secret commit acknowledgement lost");
+      }),
+    } satisfies BffSessionStore;
+
+    let captured: unknown;
+    try {
+      await createBffSession(
+        { credentialPayload: PAYLOAD },
+        dependencies(failingStore, protector),
+      );
+    } catch (error) {
+      captured = error;
+    }
+
+    expect(captured).toBeInstanceOf(BffSessionCreationOutcomeAmbiguousError);
+    expect((captured as Error).message).toBe(
+      "BFF session creation outcome is ambiguous; no browser session cookie may be issued",
+    );
+    expect(Object.getOwnPropertyNames(captured as object)).not.toContain("cause");
+    expect(JSON.stringify(captured)).not.toContain("password=secret");
+  });
+
+  it("sanitizes durable touch and revoke failures", async () => {
+    const { store } = makeStore();
+    const { protector } = makeProtector();
+    const deps = dependencies(store, protector);
+    const created = await createBffSession({ credentialPayload: PAYLOAD }, deps);
+
+    const failingTouchStore = {
+      ...store,
+      touch: vi.fn(async () => {
+        throw new Error("database host=db.internal password=secret");
+      }),
+    } satisfies BffSessionStore;
+    await expect(
+      touchBffSession(
+        created.handle,
+        dependencies(failingTouchStore, protector),
+      ),
+    ).rejects.toMatchObject({
+      name: "BffSessionStoreUnavailableError",
+      message: "BFF session state is temporarily unavailable",
+    });
+
+    const failingRevokeStore = {
+      ...store,
+      revoke: vi.fn(async () => {
+        throw new Error("database host=db.internal password=secret");
+      }),
+    } satisfies BffSessionStore;
+    await expect(
+      revokeBffSession(
+        created.handle,
+        "logout",
+        dependencies(failingRevokeStore, protector),
+      ),
+    ).rejects.toMatchObject({
+      name: "BffSessionStoreUnavailableError",
+      message: "BFF session state is temporarily unavailable",
+    });
   });
 });
