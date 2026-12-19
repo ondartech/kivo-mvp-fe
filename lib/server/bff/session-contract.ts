@@ -61,6 +61,16 @@ export interface BffSessionStore {
   replaceCredentials(input: ReplaceBffCredentials): Promise<boolean>;
 
   /**
+   * Atomically renew idle expiry only when the expected record version is current.
+   */
+  touch(
+    sessionId: string,
+    expectedVersion: number,
+    lastActivityAt: string,
+    idleExpiresAt: string,
+  ): Promise<boolean>;
+
+  /**
    * Revocation must be durable and visible to every BFF replica before success.
    */
   revoke(
