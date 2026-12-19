@@ -216,6 +216,39 @@ export async function readBffCredentialPayload(
   return plaintext;
 }
 
+/**
+ * Replace the encrypted Core credential pair using the record version observed
+ * during lookup. The store must atomically reject stale writers and update the
+ * envelope, activity timestamp, idle expiry and version as one operation.
+ */
+export async function replaceBffCredentialPayload(
+  handle: string | null | undefined,
+  credentialPayload: Uint8Array,
+  dependencies: BffSessionDependencies,
+): Promise<boolean> {
+  if (!(credentialPayload instanceof Uint8Array) || credentialPayload.byteLength === 0) {
+    throw new Error("BFF credential payload must be non-empty bytes");
+  }
+
+  const record = await resolveBffSession(handle, dependencies);
+  if (!record) return false;
+
+  const credentialEnvelope = await getProtector(dependencies).seal(
+    credentialPayload,
+    protectionContext(record.sessionId),
+  );
+  if (!validEnvelope(credentialEnvelope)) {
+    throw new Error("Credential protector returned an invalid envelope");
+  }
+
+  return dependencies.store.replaceCredentials({
+    sessionId: record.sessionId,
+    expectedVersion: record.version,
+    credentialEnvelope,
+    idleTtlSeconds: getIdleTtl(dependencies),
+  });
+}
+
 export async function touchBffSession(
   handle: string | null | undefined,
   dependencies: BffSessionDependencies,
