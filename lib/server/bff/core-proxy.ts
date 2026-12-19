@@ -244,6 +244,20 @@ function buildRequestHeaders(
   return headers;
 }
 
+function requestPathMatches(url: URL, pathSegments: readonly string[]): boolean {
+  const prefix = "/api/bff/core/";
+  if (!url.pathname.startsWith(prefix)) return false;
+  const rawSegments = url.pathname.slice(prefix.length).split("/");
+  if (rawSegments.length !== pathSegments.length) return false;
+  try {
+    return rawSegments.every(
+      (segment, index) => decodeURIComponent(segment) === pathSegments[index],
+    );
+  } catch {
+    return false;
+  }
+}
+
 function validateQuery(url: URL): boolean {
   if (url.search.length > MAX_QUERY_BYTES) return false;
   for (const key of url.searchParams.keys()) {
@@ -497,10 +511,13 @@ export function createBffCoreProxy(options: CoreProxyOptions): BffCoreProxy {
 
     async handle(request: Request, pathSegments: readonly string[]): Promise<Response> {
       const method = request.method.toUpperCase();
+      const url = new URL(request.url);
+      if (!requestPathMatches(url, pathSegments)) {
+        return jsonError(404, "RESOURCE_NOT_FOUND", "Resource not found");
+      }
       const operation = resolveCoreProxyOperation(method, pathSegments);
       if (!operation) return jsonError(404, "RESOURCE_NOT_FOUND", "Resource not found");
 
-      const url = new URL(request.url);
       if (!validateQuery(url)) {
         return jsonError(400, "INVALID_REQUEST", "Request is invalid");
       }
