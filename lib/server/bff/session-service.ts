@@ -141,13 +141,20 @@ export async function createBffSession(
   }
 
   // The store owns creation/idle timestamps and validates expiry against DB time.
-  const record = await dependencies.store.create({
-    sessionId,
-    handleDigest,
-    credentialEnvelope,
-    absoluteExpiresAt: new Date(requestedCoreExpiry).toISOString(),
-    idleTtlSeconds,
-  });
+  let record: BffSessionRecord;
+  try {
+    record = await dependencies.store.create({
+      sessionId,
+      handleDigest,
+      credentialEnvelope,
+      absoluteExpiresAt: new Date(requestedCoreExpiry).toISOString(),
+      idleTtlSeconds,
+    });
+  } catch {
+    // The insert may have committed even if its acknowledgement was lost.
+    // Never expose the handle or issue a cookie from an ambiguous create.
+    throw new BffSessionCreationOutcomeAmbiguousError();
+  }
 
   const createdAtMs = Date.parse(record.createdAt);
   const lastActivityAtMs = Date.parse(record.lastActivityAt);
@@ -200,7 +207,12 @@ export async function resolveBffSession(
     return null;
   }
 
-  const record = await dependencies.store.findActiveByDigest(digest);
+  let record: BffSessionRecord | null;
+  try {
+    record = await dependencies.store.findActiveByDigest(digest);
+  } catch {
+    throw new BffSessionStoreUnavailableError();
+  }
   if (
     !record ||
     record.handleDigest !== digest ||
@@ -233,6 +245,20 @@ export async function resolveBffSession(
   }
 
   return record;
+}
+
+export class BffSessionStoreUnavailableError extends Error {
+  constructor() {
+    super("BFF session state is temporarily unavailable");
+    this.name = "BffSessionStoreUnavailableError";
+  }
+}
+
+export class BffSessionCreationOutcomeAmbiguousError extends Error {
+  constructor() {
+    super("BFF session creation outcome is ambiguous; no browser session cookie may be issued");
+    this.name = "BffSessionCreationOutcomeAmbiguousError";
+  }
 }
 
 export class BffCredentialReadError extends Error {
@@ -386,11 +412,15 @@ export async function touchBffSession(
   const record = await resolveBffSession(handle, dependencies);
   if (!record) return false;
 
-  return dependencies.store.touch(
-    record.sessionId,
-    record.version,
-    getIdleTtl(dependencies),
-  );
+  try {
+    return await dependencies.store.touch(
+      record.sessionId,
+      record.version,
+      getIdleTtl(dependencies),
+    );
+  } catch {
+    throw new BffSessionStoreUnavailableError();
+  }
 }
 
 export async function revokeBffSession(
@@ -401,5 +431,9 @@ export async function revokeBffSession(
   const record = await resolveBffSession(handle, dependencies);
   if (!record) return false;
 
-  return dependencies.store.revoke(record.sessionId, reason);
+  try {
+    return await dependencies.store.revoke(record.sessionId, reason);
+  } catch {
+    throw new BffSessionStoreUnavailableError();
+  }
 }
