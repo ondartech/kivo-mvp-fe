@@ -246,7 +246,7 @@ function buildRequestHeaders(
 
 function requestPathMatches(url: URL, pathSegments: readonly string[]): boolean {
   const prefix = "/api/bff/core/";
-  if (!url.pathname.startsWith(prefix)) return false;
+  if (!Array.isArray(pathSegments) || !url.pathname.startsWith(prefix)) return false;
   const rawSegments = url.pathname.slice(prefix.length).split("/");
   if (rawSegments.length !== pathSegments.length) return false;
   try {
