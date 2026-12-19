@@ -7,6 +7,7 @@ import {
   bffSessionCookieClearOptions,
   bffSessionCookieOptions,
   bffSessionCookieMaxAge,
+  isCanonicalBffSessionHandle,
   createBffSessionHandle,
   digestBffSessionHandle,
 } from "@/lib/server/bff/session-contract";
@@ -19,6 +20,12 @@ describe("BFF server-side session contract", () => {
     expect(first).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(Buffer.from(first, "base64url")).toHaveLength(BFF_SESSION_HANDLE_BYTES);
     expect(second).not.toBe(first);
+  });
+
+  it("accepts only canonical 256-bit base64url session handles", () => {
+    expect(isCanonicalBffSessionHandle(createBffSessionHandle())).toBe(true);
+    expect(isCanonicalBffSessionHandle("A".repeat(42))).toBe(false);
+    expect(isCanonicalBffSessionHandle("!".repeat(43))).toBe(false);
   });
 
   it("uses a keyed digest rather than persisting the raw browser handle", () => {
