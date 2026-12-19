@@ -25,16 +25,21 @@ function assertDistinctKeyMaterial(options: BffServerRuntimeOptions): void {
     }
   }
 
-  const fingerprints = new Set<string>();
-  for (const material of materials) {
-    if (!(material instanceof Uint8Array) || material.byteLength < 32) {
-      throw new Error("BFF server runtime key material is invalid");
+  const copies: Buffer[] = [];
+  try {
+    for (const material of materials) {
+      if (!(material instanceof Uint8Array) || material.byteLength < 32) {
+        throw new Error("BFF server runtime key material is invalid");
+      }
+      const copy = Buffer.from(material);
+      if (copies.some((existing) => existing.equals(copy))) {
+        copy.fill(0);
+        throw new Error("BFF server runtime key material must be independent");
+      }
+      copies.push(copy);
     }
-    const fingerprint = Buffer.from(material).toString("base64");
-    if (fingerprints.has(fingerprint)) {
-      throw new Error("BFF server runtime key material must be independent");
-    }
-    fingerprints.add(fingerprint);
+  } finally {
+    for (const copy of copies) copy.fill(0);
   }
 }
 
