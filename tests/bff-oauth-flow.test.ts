@@ -332,7 +332,7 @@ describe("BFF server-side OAuth flow", () => {
     const h = makeHarness();
 
     await expect(
-      startBffOAuth("other", h.response, h.dependencies),
+      startBffOAuth("other", h.request, h.response, h.dependencies),
     ).rejects.toMatchObject({ name: "BffOAuthFlowError" });
 
     await expect(
