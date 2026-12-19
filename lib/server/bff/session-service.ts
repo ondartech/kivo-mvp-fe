@@ -139,6 +139,10 @@ export async function resolveBffSession(
   if (
     !record ||
     record.handleDigest !== digest ||
+    typeof record.sessionId !== "string" ||
+    record.sessionId.length === 0 ||
+    !Number.isSafeInteger(record.version) ||
+    record.version < 1 ||
     record.revokedAt !== null
   ) return null;
 
