@@ -36,13 +36,13 @@ describe("BFF server-side session contract", () => {
     expect(() => digestBffSessionHandle("not-a-session", Buffer.alloc(32, 0x6b))).toThrow(
       "Invalid BFF session handle",
     );
-    expect(() => digestBffSessionHandle("A".repeat(43), Buffer.alloc(32, 0x6b))).toThrow(
+    expect(() => digestBffSessionHandle("A".repeat(42), Buffer.alloc(32, 0x6b))).toThrow(
       "Invalid BFF session handle",
     );
   });
 
   it("requires a dedicated lookup key with at least 256 bits", () => {
-    expect(() => digestBffSessionHandle(createBffSessionHandle(), "short")).toThrow(
+    expect(() => digestBffSessionHandle(createBffSessionHandle(), Buffer.alloc(31, 0x6b))).toThrow(
       "at least 256 bits",
     );
   });
