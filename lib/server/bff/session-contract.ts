@@ -3,6 +3,7 @@ import { createHmac, randomBytes } from "node:crypto";
 export const BFF_SESSION_COOKIE_NAME = "__Host-ondar_session";
 export const BFF_SESSION_ABSOLUTE_TTL_SECONDS = 7 * 24 * 60 * 60;
 export const BFF_SESSION_HANDLE_BYTES = 32;
+export const BFF_CREDENTIAL_PROTECTION_PURPOSE = "ondar-bff-session-credentials" as const;
 
 const HANDLE_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
@@ -12,6 +13,28 @@ export type BffCredentialEnvelope = {
   algorithm: string;
   ciphertext: string;
 };
+
+export type BffCredentialProtectionContext = {
+  sessionId: string;
+  purpose: typeof BFF_CREDENTIAL_PROTECTION_PURPOSE;
+};
+
+export interface BffCredentialProtector {
+  /**
+   * Authenticated encryption must bind the envelope to both context fields.
+   * Implementations must never return plaintext in envelope metadata.
+   */
+  seal(
+    plaintext: Uint8Array,
+    context: BffCredentialProtectionContext,
+  ): Promise<BffCredentialEnvelope>;
+
+  /** Authentication/decryption failure must reject; never return partial plaintext. */
+  open(
+    envelope: BffCredentialEnvelope,
+    context: BffCredentialProtectionContext,
+  ): Promise<Uint8Array>;
+}
 
 export type BffSessionRecord = {
   sessionId: string;
@@ -26,62 +49,63 @@ export type BffSessionRecord = {
   revocationReason: string | null;
 };
 
-export type CreateBffSession = Omit<
-  BffSessionRecord,
-  "version" | "revokedAt" | "revocationReason"
-> & {
-  version: 1;
-  revokedAt: null;
-  revocationReason: null;
+export type CreateBffSession = {
+  sessionId: string;
+  handleDigest: string;
+  credentialEnvelope: BffCredentialEnvelope;
+  absoluteExpiresAt: string;
+  idleTtlSeconds: number;
 };
 
 export type ReplaceBffCredentials = {
   sessionId: string;
   expectedVersion: number;
   credentialEnvelope: BffCredentialEnvelope;
-  lastActivityAt: string;
-  idleExpiresAt: string;
+  idleTtlSeconds: number;
 };
 
 export interface BffSessionStore {
   /**
-   * Must atomically insert a new session and enforce unique handleDigest.
-   * Implementations must be shared across replicas and durable.
+   * Commit one durable record with unique sessionId and handleDigest.
+   * Use authoritative database time for created/last-activity/idle-expiry
+   * values and reject absoluteExpiresAt unless it is future and <= DB now + 7d.
+   * Resolve success only after commit. An ambiguous error must never be treated
+   * as proof that no row was committed; caller must not issue a cookie.
    */
-  create(session: CreateBffSession): Promise<void>;
+  create(session: CreateBffSession): Promise<BffSessionRecord>;
 
   /**
-   * Must return only an active, non-expired record using authoritative store
-   * time/state. A local in-process cache is not an authorization authority.
+   * Query shared authoritative state using DB time and active predicates:
+   * revoked_at IS NULL, idle_expires_at > DB now, absolute_expires_at > DB now.
+   * No positive process-local cache may authorize a session.
    */
-  findActiveByDigest(
-    handleDigest: string,
-  ): Promise<BffSessionRecord | null>;
+  findActiveByDigest(handleDigest: string): Promise<BffSessionRecord | null>;
 
   /**
-   * Compare-and-swap credential replacement. False means a stale writer lost;
-   * it must not overwrite a newer credential envelope.
+   * Atomic compare-and-swap in one transaction/statement:
+   * match sessionId + expectedVersion + active/unexpired state; replace the
+   * envelope; set last_activity_at and idle expiry from DB time (capped by
+   * absolute expiry); increment version exactly once. False means no mutation.
    */
   replaceCredentials(input: ReplaceBffCredentials): Promise<boolean>;
 
   /**
-   * Atomically renew idle expiry only when the expected record version is current.
+   * Atomic compare-and-swap using DB time; require active/unexpired state,
+   * increment version exactly once, and set idle expiry to
+   * LEAST(DB now + idleTtlSeconds, absolute_expires_at).
    */
   touch(
     sessionId: string,
     expectedVersion: number,
-    lastActivityAt: string,
-    idleExpiresAt: string,
+    idleTtlSeconds: number,
   ): Promise<boolean>;
 
   /**
-   * Revocation must be durable and visible to every BFF replica before success.
+   * Revoke atomically against current shared state using DB time, independent
+   * of stale caller versions. Revocation wins races with touch/credential CAS;
+   * durable visibility across replicas is required before success.
    */
-  revoke(
-    sessionId: string,
-    reason: string,
-    revokedAt: string,
-  ): Promise<boolean>;
+  revoke(sessionId: string, reason: string): Promise<boolean>;
 }
 
 export type BffSessionCookieOptions = {
