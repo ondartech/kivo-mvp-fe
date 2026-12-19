@@ -18,7 +18,7 @@ function assertDistinctKeyMaterial(options: BffServerRuntimeOptions): void {
     options.credentialProtection?.keys,
     options.oauthTransactionProtection?.keys,
   ]) {
-    if (ring instanceof Map) {
+    if (ring && typeof ring.values === "function") {
       for (const key of ring.values()) {
         if (key instanceof Uint8Array) materials.push(key);
       }
