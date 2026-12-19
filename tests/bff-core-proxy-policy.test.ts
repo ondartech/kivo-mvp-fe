@@ -28,8 +28,11 @@ describe("BFF Core proxy OpenAPI route policy", () => {
     });
   });
 
-  it("rejects auth, Control Plane and internal BFF routes", () => {
-    expect(resolveCoreProxyOperation("GET", ["auth", "me"])).toBeNull();
+  it("allows only the authenticated self-profile routes within the auth namespace", () => {
+    expect(resolveCoreProxyOperation("GET", ["auth", "me"])).not.toBeNull();
+    expect(resolveCoreProxyOperation("PATCH", ["auth", "me"])).not.toBeNull();
+    expect(resolveCoreProxyOperation("GET", ["auth", "methods"])).not.toBeNull();
+    expect(resolveCoreProxyOperation("GET", ["auth", "google", "start"])).toBeNull();
     expect(resolveCoreProxyOperation("POST", ["bff", "sessions"])).toBeNull();
     expect(resolveCoreProxyOperation("GET", ["control", "v1", "context"])).toBeNull();
   });
