@@ -151,6 +151,40 @@ export async function resolveBffSession(
   return record;
 }
 
+export async function touchBffSession(
+  handle: string | null | undefined,
+  dependencies: BffSessionDependencies,
+): Promise<boolean> {
+  const record = await resolveBffSession(handle, dependencies);
+  if (!record) return false;
+
+  const now = getNow(dependencies);
+  const absoluteExpiry = Date.parse(record.absoluteExpiresAt);
+  const idleTtlSeconds =
+    dependencies.idleTtlSeconds ?? BFF_SESSION_ABSOLUTE_TTL_SECONDS;
+  if (
+    !Number.isInteger(idleTtlSeconds) ||
+    idleTtlSeconds < 1 ||
+    idleTtlSeconds > BFF_SESSION_ABSOLUTE_TTL_SECONDS
+  ) {
+    throw new Error("BFF idle lifetime is outside the approved bound");
+  }
+
+  const idleExpiresAt = new Date(
+    Math.min(
+      now.getTime() + idleTtlSeconds * 1000,
+      absoluteExpiry,
+    ),
+  ).toISOString();
+
+  return dependencies.store.touch(
+    record.sessionId,
+    record.version,
+    now.toISOString(),
+    idleExpiresAt,
+  );
+}
+
 export async function revokeBffSession(
   handle: string | null | undefined,
   reason: BffSessionRevocationReason,
