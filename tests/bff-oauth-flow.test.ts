@@ -7,7 +7,6 @@ import {
   completeBffOAuth,
   startBffOAuth,
   type BffOAuthDependencies,
-  type BffOAuthTransaction,
 } from "@/lib/server/bff/oauth-flow";
 
 const STATE = "S".repeat(43);
@@ -16,15 +15,6 @@ const CALLBACK = "https://app.getondar.com/api/auth/callback/google";
 const NOW = 1_797_000_000_000;
 
 function makeHarness() {
-  const transaction: BffOAuthTransaction = {
-    version: 1,
-    provider: "google",
-    state: STATE,
-    codeVerifier: VERIFIER,
-    redirectUri: CALLBACK,
-    issuedAt: Math.floor(NOW / 1000),
-    expiresAt: Math.floor(NOW / 1000) + BFF_OAUTH_TRANSACTION_TTL_SECONDS,
-  };
   const cookies = new Map<string, string>();
   const cookieWrites: Array<{ name: string; value: string; options: Record<string, unknown> }> = [];
   const headers = new Map<string, string>();
