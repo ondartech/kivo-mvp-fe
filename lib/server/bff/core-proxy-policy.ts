@@ -123,8 +123,9 @@ export type CoreProxyOperation = {
 
 /**
  * Only OpenAPI operations explicitly protected by the single BearerAuth scheme
- * are eligible. Authentication, Control Plane and internal BFF routes are
- * excluded even if a future spec accidentally marks them with BearerAuth.
+ * are eligible. The auth namespace is excluded except for self-profile and
+ * authentication-method reads; OAuth, linking, refresh and logout stay outside
+ * the generic proxy. Control Plane and internal BFF routes are always excluded.
  */
 export function resolveCoreProxyOperation(
   methodValue: string,
