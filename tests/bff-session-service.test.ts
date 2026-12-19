@@ -105,7 +105,8 @@ function makeStore() {
       return true;
     }),
     revoke: vi.fn(async (sessionId: string, reason: string) => {
-      if (!saved || saved.sessionId !== sessionId || saved.revokedAt) return false;
+      if (!saved || saved.sessionId !== sessionId) return false;
+      if (saved.revokedAt) return true;
       saved = {
         ...saved,
         version: saved.version + 1,
@@ -391,6 +392,18 @@ describe("BFF session lifecycle service", () => {
 
     await expect(touchBffSession(created.handle, deps)).resolves.toBe(true);
     expect(store.touch).toHaveBeenCalledWith(created.sessionId, 1, 604800);
+  });
+
+  it("confirms an already-revoked session idempotently", async () => {
+    const { store } = makeStore();
+    const { protector } = makeProtector();
+    const deps = dependencies(store, protector);
+    const created = await createBffSession({ credentialPayload: PAYLOAD }, deps);
+
+    await expect(revokeBffSession(created.handle, "logout", deps)).resolves.toBe(true);
+    await expect(
+      store.revoke(created.sessionId, "security_response"),
+    ).resolves.toBe(true);
   });
 
   it("revokes without a stale version precondition so revocation wins state races", async () => {
