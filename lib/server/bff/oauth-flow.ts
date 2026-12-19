@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import type { BffRouteResponse } from "@/lib/server/bff/session-route-boundary";
 
 export type BffOAuthProvider = "google" | "microsoft";
@@ -190,22 +192,43 @@ function clearTransactionCookie(
   });
 }
 
-function validateAuthorizationUrl(provider: BffOAuthProvider, value: string): string {
+function validateAuthorizationUrl(
+  provider: BffOAuthProvider,
+  value: string,
+  expectedState: string,
+  codeVerifier: string,
+): string {
   let url: URL;
   try {
     url = new URL(value);
   } catch {
     throw new BffOAuthFlowError();
   }
-  const allowedHost = provider === "google"
-    ? url.hostname === "accounts.google.com"
-    : url.hostname === "login.microsoftonline.com";
+  const expectedPath = provider === "google"
+    ? "/o/oauth2/v2/auth"
+    : "/common/oauth2/v2.0/authorize";
+  const expectedChallenge = createHash("sha256")
+    .update(codeVerifier, "utf8")
+    .digest("base64url");
+  const states = url.searchParams.getAll("state");
+  const challenges = url.searchParams.getAll("code_challenge");
+  const challengeMethods = url.searchParams.getAll("code_challenge_method");
   if (
     url.protocol !== "https:" ||
-    !allowedHost ||
+    url.port ||
+    url.pathname !== expectedPath ||
     url.username ||
     url.password ||
-    !url.searchParams.has("state")
+    url.hash ||
+    (provider === "google" && url.hostname !== "accounts.google.com") ||
+    (provider === "microsoft" && url.hostname !== "login.microsoftonline.com") ||
+    states.length !== 1 ||
+    states[0] !== expectedState ||
+    challenges.length !== 1 ||
+    challenges[0] !== expectedChallenge ||
+    challengeMethods.length !== 1 ||
+    challengeMethods[0] !== "S256" ||
+    url.searchParams.get("response_type") !== "code"
   ) {
     throw new BffOAuthFlowError();
   }
@@ -215,6 +238,20 @@ function validateAuthorizationUrl(provider: BffOAuthProvider, value: string): st
 function isTransaction(value: unknown): value is BffOAuthTransaction {
   if (!value || typeof value !== "object") return false;
   const transaction = value as Partial<BffOAuthTransaction>;
+  const keys = Object.keys(value as Record<string, unknown>).sort();
+  const expectedKeys = [
+    "codeVerifier",
+    "expiresAt",
+    "issuedAt",
+    "provider",
+    "redirectUri",
+    "state",
+    "version",
+  ];
+  if (
+    keys.length !== expectedKeys.length ||
+    keys.some((key, index) => key !== expectedKeys[index])
+  ) return false;
   return (
     transaction.version === 1 &&
     (transaction.provider === "google" || transaction.provider === "microsoft") &&
@@ -309,9 +346,12 @@ export async function startBffOAuth(
   if (!started || typeof started !== "object") throw new BffOAuthFlowError();
   validateState(started.state);
   validateCodeVerifier(started.code_verifier);
-  const authorizationUrl = validateAuthorizationUrl(providerValue, started.authorization_url);
-  const urlState = new URL(authorizationUrl).searchParams.get("state");
-  if (urlState !== started.state) throw new BffOAuthFlowError();
+  const authorizationUrl = validateAuthorizationUrl(
+    providerValue,
+    started.authorization_url,
+    started.state,
+    started.code_verifier,
+  );
 
   const issuedAt = nowSeconds(dependencies);
   const transaction: BffOAuthTransaction = {
