@@ -12,6 +12,7 @@ import {
 } from "@/lib/server/bff/session-contract";
 import {
   BffCredentialReadError,
+  BffCredentialProtectionUnavailableError,
   BffSessionCreationOutcomeAmbiguousError,
   BffSessionStoreUnavailableError,
   createBffSession,
@@ -241,7 +242,10 @@ describe("BFF session lifecycle service", () => {
         { credentialPayload: PAYLOAD },
         dependencies(store, failingProtector),
       ),
-    ).rejects.toThrow("key provider unavailable");
+    ).rejects.toMatchObject({
+      name: "BffCredentialProtectionUnavailableError",
+      message: "BFF credential protection is temporarily unavailable",
+    });
     expect(store.create).not.toHaveBeenCalled();
   });
 
