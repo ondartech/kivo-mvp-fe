@@ -404,21 +404,28 @@ export async function completeBffOAuth(
       throw new BffOAuthFlowError();
     }
 
-    const credentialPayload = serializeCredentialPayload(login, now * 1000);
+    let credentialPayload: Uint8Array | null = null;
     try {
+      credentialPayload = serializeCredentialPayload(login, now * 1000);
       await dependencies.sessions.createSession({ credentialPayload }, response);
     } catch {
-      try {
-        await dependencies.core.logout({
-          accessToken: login.access_token,
-          refreshToken: login.refresh_token,
-        });
-      } catch {
-        // Cleanup is best-effort; no token or provider diagnostic is disclosed.
+      if (
+        login &&
+        typeof login.access_token === "string" &&
+        typeof login.refresh_token === "string"
+      ) {
+        try {
+          await dependencies.core.logout({
+            accessToken: login.access_token,
+            refreshToken: login.refresh_token,
+          });
+        } catch {
+          // Cleanup is best-effort; no token or provider diagnostic is disclosed.
+        }
       }
       throw new BffOAuthFlowError();
     } finally {
-      credentialPayload.fill(0);
+      credentialPayload?.fill(0);
     }
 
     const hasActiveMembership = login.memberships.some(
