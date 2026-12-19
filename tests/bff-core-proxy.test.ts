@@ -76,7 +76,14 @@ function makeProxy(options: {
   const runtime = options.runtime ?? makeRuntime();
   const fetchMock = options.fetch ?? vi.fn(async () => new Response(
     JSON.stringify({ ok: true }),
-    { status: 200, headers: { "Content-Type": "application/json" } },
+    {
+      status: 200,
+      headers: {
+        "Content-Type": "application/json",
+        "Set-Cookie": "core-session=secret",
+        Location: "https://attacker.example/",
+      },
+    },
   ));
   const proxy = createBffCoreProxy({
     coreBaseUrl: "https://api.getondar.com",
