@@ -121,6 +121,26 @@ export function digestBffSessionHandle(
   return createHmac("sha256", lookupKey).update(handle, "utf8").digest("hex");
 }
 
+export function bffSessionCookieMaxAge(
+  absoluteExpiresAt: string,
+  nowMs = Date.now(),
+): number {
+  const expiryMs = Date.parse(absoluteExpiresAt);
+  if (!Number.isFinite(expiryMs) || !Number.isFinite(nowMs)) {
+    throw new Error("Invalid BFF session cookie expiry");
+  }
+
+  const remainingSeconds = Math.floor((expiryMs - nowMs) / 1000);
+  if (
+    remainingSeconds < 1 ||
+    remainingSeconds > BFF_SESSION_ABSOLUTE_TTL_SECONDS
+  ) {
+    throw new Error("BFF session cookie expiry is outside the approved bound");
+  }
+
+  return remainingSeconds;
+}
+
 export function bffSessionCookieOptions(
   maxAgeSeconds = BFF_SESSION_ABSOLUTE_TTL_SECONDS,
 ): BffSessionCookieOptions {
