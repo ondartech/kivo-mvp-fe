@@ -135,8 +135,10 @@ describe("Core BFF session HTTP client", () => {
     const { client } = makeClient(fetchImpl);
 
     await expect(client.revoke(SESSION_ID, "logout")).resolves.toBe(true);
+    await expect(client.revoke(SESSION_ID, "refresh_outcome_ambiguous")).resolves.toBe(true);
+    await expect(client.revoke(SESSION_ID, "credential_store_outcome_ambiguous")).resolves.toBe(true);
     await expect(client.revoke(SESSION_ID, "arbitrary-reason")).resolves.toBe(false);
-    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
   });
 
   it("does not treat a replayed dispatch receipt as permission for a second dispatch", async () => {
