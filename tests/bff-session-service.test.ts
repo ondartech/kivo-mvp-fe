@@ -32,11 +32,11 @@ const ENVELOPE: BffCredentialEnvelope = {
 function makeProtector() {
   const contexts: BffCredentialProtectionContext[] = [];
   const protector: BffCredentialProtector = {
-    seal: vi.fn(async (_plaintext, context) => {
+    seal: vi.fn(async (_plaintext: Uint8Array, context: BffCredentialProtectionContext) => {
       contexts.push(context);
       return ENVELOPE;
     }),
-    open: vi.fn(async (_envelope, context) => {
+    open: vi.fn(async (_envelope: BffCredentialEnvelope, context: BffCredentialProtectionContext) => {
       contexts.push(context);
       return Buffer.from(PAYLOAD);
     }),
@@ -49,7 +49,7 @@ function makeStore() {
   const store: BffSessionStore = {
     create: vi.fn(async (input: CreateBffSession) => {
       const createdAt = NOW.toISOString();
-      saved = {
+      const created: BffSessionRecord = {
         ...input,
         createdAt,
         lastActivityAt: createdAt,
@@ -63,7 +63,8 @@ function makeStore() {
         revokedAt: null,
         revocationReason: null,
       };
-      return saved;
+      saved = created;
+      return created;
     }),
     findActiveByDigest: vi.fn(async (digest: string) =>
       saved?.handleDigest === digest &&
