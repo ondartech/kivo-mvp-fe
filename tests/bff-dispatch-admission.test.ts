@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import type { BffSessionRecord, BffSessionStore } from "@/lib/server/bff/session-contract";
+import { digestBffSessionHandle, type BffSessionRecord, type BffSessionStore } from "@/lib/server/bff/session-contract";
 import {
   BffCredentialReadError,
   BffSessionStoreUnavailableError,
@@ -10,9 +10,12 @@ import {
   type BffDispatchAdmissionStore,
 } from "@/lib/server/bff/dispatch-admission";
 
+const handle = Buffer.alloc(32, 0x42).toString("base64url");
+const lookupKey = Buffer.alloc(32, 0x5a);
+
 const record: BffSessionRecord = {
   sessionId: "session-1",
-  handleDigest: "a".repeat(64),
+  handleDigest: digestBffSessionHandle(handle, lookupKey),
   credentialEnvelope: {
     version: 1,
     keyId: "test-key",
@@ -27,8 +30,6 @@ const record: BffSessionRecord = {
   revokedAt: null,
   revocationReason: null,
 };
-const handle = Buffer.alloc(32, 0x42).toString("base64url");
-
 function dependencies(admissionStore: BffDispatchAdmissionStore) {
   const order: string[] = [];
   const store: BffSessionStore = {
@@ -50,7 +51,7 @@ function dependencies(admissionStore: BffDispatchAdmissionStore) {
     value: {
       store,
       protector,
-      lookupKey: Buffer.alloc(32, 0x5a),
+      lookupKey,
       admissionStore,
     },
   };
