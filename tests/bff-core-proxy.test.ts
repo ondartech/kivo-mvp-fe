@@ -22,7 +22,7 @@ function credentialPayload(expiresAt = new Date(NOW + 600_000).toISOString()) {
   }));
 }
 
-function makeRuntime(options: { session?: boolean; expired?: boolean } = {}) {
+function makeRuntime(options: { session?: boolean; expired?: boolean; touchResult?: boolean } = {}) {
   const record = options.session === false
     ? null
     : {
@@ -50,7 +50,7 @@ function makeRuntime(options: { session?: boolean; expired?: boolean } = {}) {
   const sessions = {
     createSession: vi.fn(),
     resolveSession: vi.fn(async () => record),
-    touchSession: vi.fn(async () => record !== null),
+    touchSession: vi.fn(async () => options.touchResult ?? record !== null),
     revokeSession: vi.fn(),
     dispatch: vi.fn(async (_handle: string, callback: (input: {
       credentialPayload: Uint8Array;
@@ -297,4 +297,25 @@ describe("BFF Core proxy and CSRF boundary", () => {
     expect(response.status).toBe(502);
     expect(response.headers.get("Location")).toBeNull();
   });
+  it("does not treat a stale idle-touch result as final denial when dispatch admission can revalidate", async () => {
+    const runtime = makeRuntime({ touchResult: false });
+    const h = makeProxy({ runtime });
+    const request = new Request(`${ORIGIN}/api/bff/core/organizations/org-1/memberships`, {
+      headers: {
+        Cookie: sessionCookie(),
+        "Sec-Fetch-Site": "same-origin",
+      },
+    });
+
+    const response = await h.proxy.handle(request, [
+      "organizations",
+      "org-1",
+      "memberships",
+    ]);
+
+    expect(response.status).toBe(200);
+    expect(h.runtime.raw.dispatch).toHaveBeenCalledTimes(1);
+    expect(h.fetchMock).toHaveBeenCalledTimes(1);
+  });
+
 });
