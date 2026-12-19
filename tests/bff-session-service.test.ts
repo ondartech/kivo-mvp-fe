@@ -382,6 +382,36 @@ describe("BFF session lifecycle service", () => {
     expect(getSaved()?.revocationReason).toBe("credential_store_outcome_ambiguous");
   });
 
+  it("revokes the session when protecting newly rotated credentials fails", async () => {
+    const { store, getSaved } = makeStore();
+    const { protector } = makeProtector();
+    const deps = dependencies(store, protector);
+    const created = await createBffSession({ credentialPayload: PAYLOAD }, deps);
+    const failingProtector: BffCredentialProtector = {
+      ...protector,
+      seal: vi.fn(async () => {
+        throw new Error("credential key provider unavailable");
+      }),
+    };
+
+    await expect(
+      replaceBffCredentialPayload(
+        created.handle,
+        Buffer.from('{"refresh_token":"already-rotated"}'),
+        { ...deps, protector: failingProtector },
+      ),
+    ).rejects.toMatchObject({
+      name: "BffCredentialReplacementOutcomeAmbiguousError",
+      sessionInvalidationConfirmed: true,
+    });
+
+    expect(store.revoke).toHaveBeenCalledWith(
+      created.sessionId,
+      "credential_store_outcome_ambiguous",
+    );
+    expect(getSaved()?.revokedAt).toBe(NOW.toISOString());
+  });
+
   it("revokes the session when credential replacement has an ambiguous store outcome", async () => {
     const { store, getSaved } = makeStore();
     const { protector } = makeProtector();
