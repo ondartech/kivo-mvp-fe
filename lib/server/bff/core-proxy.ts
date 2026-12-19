@@ -569,11 +569,10 @@ export function createBffCoreProxy(options: CoreProxyOptions): BffCoreProxy {
 
       const sessionHandle = resolved.cookies.get(BFF_SESSION_COOKIE_NAME)?.value ?? null;
       try {
-        const touched = await options.sessions.touchSession(cookieRequest(resolved.cookies));
-        if (!touched) {
-          body?.fill(0);
-          return inactiveSessionResponse();
-        }
+        // A false touch can mean a concurrent credential-generation change.
+        // Dispatch admission re-resolves and revalidates the authoritative session
+        // under the shared row lock, so it—not this preliminary touch—decides access.
+        await options.sessions.touchSession(cookieRequest(resolved.cookies));
       } catch {
         body?.fill(0);
         return jsonError(
