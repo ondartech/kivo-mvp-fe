@@ -1,0 +1,60 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  coreProxyPolicySummary,
+  resolveCoreProxyOperation,
+} from "@/lib/server/bff/core-proxy-policy";
+
+describe("BFF Core proxy OpenAPI route policy", () => {
+  it("derives a broad but explicit BearerAuth operation set from generated OpenAPI", () => {
+    const summary = coreProxyPolicySummary();
+
+    expect(summary.operationCount).toBeGreaterThan(700);
+    expect(summary.excludedPrefixes).toContain("/api/v1/auth/");
+    expect(summary.excludedPrefixes).toContain("/api/v1/bff/");
+  });
+
+  it("allows a declared Bearer-authenticated organisation operation", () => {
+    expect(
+      resolveCoreProxyOperation("GET", [
+        "organizations",
+        "org-public-id",
+        "memberships",
+      ]),
+    ).toMatchObject({
+      method: "GET",
+      corePath: "/api/v1/organizations/org-public-id/memberships",
+    });
+  });
+
+  it("rejects auth, Control Plane and internal BFF routes", () => {
+    expect(resolveCoreProxyOperation("GET", ["auth", "me"])).toBeNull();
+    expect(resolveCoreProxyOperation("POST", ["bff", "sessions"])).toBeNull();
+    expect(resolveCoreProxyOperation("GET", ["control", "v1", "context"])).toBeNull();
+  });
+
+  it("rejects API-key-only operations even when the path is in the API", () => {
+    expect(
+      resolveCoreProxyOperation("GET", [
+        "organizations",
+        "org-public-id",
+        "customers",
+      ]),
+    ).toBeNull();
+  });
+
+  it("rejects unknown routes, unsupported methods and unsafe path segments", () => {
+    expect(
+      resolveCoreProxyOperation("GET", ["organizations", "org-public-id", "not-a-route"]),
+    ).toBeNull();
+    expect(
+      resolveCoreProxyOperation("OPTIONS", ["organizations", "org-public-id", "memberships"]),
+    ).toBeNull();
+    expect(
+      resolveCoreProxyOperation("GET", ["organizations", "..", "memberships"]),
+    ).toBeNull();
+    expect(
+      resolveCoreProxyOperation("GET", ["organizations", "org%2Fid", "memberships"]),
+    ).toBeNull();
+  });
+});
