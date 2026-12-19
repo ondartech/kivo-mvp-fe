@@ -275,7 +275,41 @@ describe("BFF session lifecycle service", () => {
         { credentialPayload: PAYLOAD },
         dependencies(failingStore, protector),
       ),
-    ).rejects.toThrow("commit outcome unknown");
+    ).rejects.toMatchObject({
+      name: "BffSessionCreationOutcomeAmbiguousError",
+      sessionInvalidationConfirmed: false,
+    });
+    expect(failingStore.revoke).toHaveBeenCalledWith(
+      expect.any(String),
+      "security_response",
+    );
+  });
+
+  it("revokes a persisted session when the store returns an inconsistent create record", async () => {
+    const { store, getSaved } = makeStore();
+    const { protector } = makeProtector();
+    const malformedStore = {
+      ...store,
+      create: vi.fn(async (input: CreateBffSession) => {
+        const record = await store.create(input);
+        return { ...record, sessionId: "unexpected-session-id" };
+      }),
+    } satisfies BffSessionStore;
+
+    await expect(
+      createBffSession(
+        { credentialPayload: PAYLOAD },
+        dependencies(malformedStore, protector),
+      ),
+    ).rejects.toMatchObject({
+      name: "BffSessionCreationOutcomeAmbiguousError",
+      sessionInvalidationConfirmed: true,
+    });
+    expect(store.revoke).toHaveBeenCalledWith(
+      expect.any(String),
+      "security_response",
+    );
+    expect(getSaved()?.revokedAt).toBe(NOW.toISOString());
   });
 
   it("resolves only an active session through the keyed digest", async () => {
