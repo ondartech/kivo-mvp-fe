@@ -378,4 +378,32 @@ describe("BFF server-side OAuth flow", () => {
     expect(h.dependencies.core.start).not.toHaveBeenCalled();
     expect(h.response.cookies.set).not.toHaveBeenCalled();
   });
+
+  it("rejects an authorization URL whose PKCE challenge is not derived from the returned verifier", async () => {
+    const h = makeHarness();
+    vi.mocked(h.dependencies.core.start).mockResolvedValue({
+      authorization_url: `https://accounts.google.com/o/oauth2/v2/auth?response_type=code&state=${STATE}&code_challenge=wrong&code_challenge_method=S256`,
+      state: STATE,
+      code_verifier: VERIFIER,
+    });
+
+    await expect(
+      startBffOAuth("google", h.request, h.response, h.dependencies),
+    ).rejects.toMatchObject({ name: "BffOAuthFlowError" });
+    expect(h.response.cookies.set).not.toHaveBeenCalled();
+  });
+
+  it("rejects duplicate OAuth state parameters in the provider authorization URL", async () => {
+    const h = makeHarness();
+    vi.mocked(h.dependencies.core.start).mockResolvedValue({
+      authorization_url: `https://accounts.google.com/o/oauth2/v2/auth?response_type=code&state=${STATE}&state=attacker&code_challenge=${createHash("sha256").update(VERIFIER).digest("base64url")}&code_challenge_method=S256`,
+      state: STATE,
+      code_verifier: VERIFIER,
+    });
+
+    await expect(
+      startBffOAuth("google", h.request, h.response, h.dependencies),
+    ).rejects.toMatchObject({ name: "BffOAuthFlowError" });
+  });
+
 });
