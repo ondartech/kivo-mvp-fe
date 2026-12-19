@@ -18,7 +18,7 @@ import {
   dispatchWithBffSession,
   type BffDispatchAdmissionReceipt,
 } from "@/lib/server/bff/dispatch-admission";
-import type { CreateBffSessionInput } from "@/lib/server/bff/session-service";
+import { touchBffSession, type CreateBffSessionInput } from "@/lib/server/bff/session-service";
 
 /**
  * Explicit per-runtime dependency bundle. Construct this at the server
