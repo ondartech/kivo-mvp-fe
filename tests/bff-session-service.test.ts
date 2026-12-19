@@ -13,6 +13,7 @@ import {
 import {
   createBffSession,
   readBffCredentialPayload,
+  replaceBffCredentialPayload,
   resolveBffSession,
   revokeBffSession,
   touchBffSession,
@@ -74,7 +75,24 @@ function makeStore() {
         ? saved
         : null,
     ),
-    replaceCredentials: vi.fn(async (_input: ReplaceBffCredentials) => false),
+    replaceCredentials: vi.fn(async (input: ReplaceBffCredentials) => {
+      if (!saved || saved.sessionId !== input.sessionId || saved.version !== input.expectedVersion || saved.revokedAt) {
+        return false;
+      }
+      saved = {
+        ...saved,
+        credentialEnvelope: input.credentialEnvelope,
+        version: saved.version + 1,
+        lastActivityAt: NOW.toISOString(),
+        idleExpiresAt: new Date(
+          Math.min(
+            NOW.getTime() + input.idleTtlSeconds * 1000,
+            Date.parse(saved.absoluteExpiresAt),
+          ),
+        ).toISOString(),
+      };
+      return true;
+    }),
     touch: vi.fn(async (sessionId: string, expectedVersion: number) => {
       if (!saved || saved.sessionId !== sessionId || saved.version !== expectedVersion || saved.revokedAt) {
         return false;
@@ -270,6 +288,40 @@ describe("BFF session lifecycle service", () => {
     await expect(
       readBffCredentialPayload(created.handle, { ...deps, protector: failingProtector }),
     ).rejects.toThrow("authentication tag mismatch");
+  });
+
+  it("replaces credentials with an atomic expected-version update", async () => {
+    const { store, getSaved } = makeStore();
+    const { protector } = makeProtector();
+    const deps = dependencies(store, protector);
+    const created = await createBffSession({ credentialPayload: PAYLOAD }, deps);
+
+    await expect(
+      replaceBffCredentialPayload(created.handle, Buffer.from('{"access_token":"next"}'), deps),
+    ).resolves.toBe(true);
+    expect(store.replaceCredentials).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionId: created.sessionId,
+        expectedVersion: 1,
+        idleTtlSeconds: 604800,
+      }),
+    );
+    expect(getSaved()?.version).toBe(2);
+  });
+
+  it("does not replace credentials when the store rejects a stale version", async () => {
+    const { store } = makeStore();
+    const { protector } = makeProtector();
+    const deps = dependencies(store, protector);
+    const created = await createBffSession({ credentialPayload: PAYLOAD }, deps);
+    const staleStore = {
+      ...store,
+      replaceCredentials: vi.fn(async () => false),
+    } satisfies BffSessionStore;
+
+    await expect(
+      replaceBffCredentialPayload(created.handle, PAYLOAD, dependencies(staleStore, protector)),
+    ).resolves.toBe(false);
   });
 
   it("renews idle expiry through a versioned database-time store operation", async () => {
