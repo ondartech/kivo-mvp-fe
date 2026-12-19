@@ -12,13 +12,13 @@ import {
   type CreateBffSessionInput,
 } from "@/lib/server/bff/session-service";
 
-type BffRouteRequest = {
+export type BffRouteRequest = {
   cookies: {
     get(name: string): { value: string } | undefined;
   };
 };
 
-type BffRouteResponse = {
+export type BffRouteResponse = {
   cookies: {
     set(
       name: string,
