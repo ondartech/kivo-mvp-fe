@@ -5,6 +5,7 @@ import openApi from "@/generated/openapi.json";
 export type CoreProxyMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 type OpenApiOperation = {
+  tags?: string[];
   security?: Array<Record<string, unknown>>;
   requestBody?: {
     required?: boolean;
@@ -40,6 +41,8 @@ function hasExactBearerSecurity(operation: OpenApiOperation): boolean {
 function excludedPath(path: string): boolean {
   return (
     !path.startsWith("/api/v1/") ||
+    path === "/api/v1/auth" ||
+    path === "/api/v1/bff" ||
     EXCLUDED_PREFIXES.some((prefix) => path.startsWith(prefix))
   );
 }
@@ -55,7 +58,11 @@ function buildPolicies(): CoreRoutePolicy[] {
 
     for (const [methodValue, operation] of Object.entries(operations)) {
       const method = methodValue.toUpperCase() as CoreProxyMethod;
-      if (!METHODS.has(method) || !hasExactBearerSecurity(operation)) continue;
+      if (
+        !METHODS.has(method) ||
+        !hasExactBearerSecurity(operation) ||
+        operation.tags?.some((tag) => tag === "control-plane-internal" || tag === "staff")
+      ) continue;
 
       const contentTypes = new Set(
         Object.keys(operation.requestBody?.content ?? {}).map((value) =>
