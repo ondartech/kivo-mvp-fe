@@ -61,7 +61,7 @@ describe("BFF runtime composition", () => {
       sessionId,
       handleDigest: digest,
       credentialEnvelope: {
-        version: 1,
+        version: 1 as const,
         keyId: "key-1",
         algorithm: "A256GCM",
         ciphertext: "c".repeat(64),
