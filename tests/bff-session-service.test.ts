@@ -4,6 +4,7 @@ import {
   createBffSession,
   resolveBffSession,
   revokeBffSession,
+  touchBffSession,
   type BffSessionDependencies,
 } from "@/lib/server/bff/session-service";
 import type {
@@ -36,6 +37,11 @@ function makeStore() {
       saved?.handleDigest === digest ? saved : null,
     ),
     replaceCredentials: vi.fn(async () => true),
+    touch: vi.fn(async (sessionId: string, expectedVersion: number, lastActivityAt: string, idleExpiresAt: string) => {
+      if (!saved || saved.sessionId !== sessionId || saved.version !== expectedVersion) return false;
+      saved = { ...saved, version: saved.version + 1, lastActivityAt, idleExpiresAt };
+      return true;
+    }),
     revoke: vi.fn(async (sessionId: string, reason: string, at: string) => {
       if (!saved || saved.sessionId !== sessionId || saved.revokedAt) return false;
       saved = { ...saved, revokedAt: at, revocationReason: reason };
@@ -137,6 +143,26 @@ describe("BFF session lifecycle service", () => {
     await expect(resolveBffSession(created.handle, dependencies(revokedStore))).resolves.toBeNull();
   });
 
+  it("renews idle expiry with a versioned store operation and caps it at absolute expiry", async () => {
+    const { store, getSaved } = makeStore();
+    const created = await createBffSession(
+      {
+        credentialEnvelope: ENVELOPE,
+        coreAbsoluteExpiresAt: "2026-12-19T10:30:00.000Z",
+      },
+      { ...dependencies(store), idleTtlSeconds: 3600 },
+    );
+
+    await expect(touchBffSession(created.handle, dependencies(store))).resolves.toBe(true);
+    expect(store.touch).toHaveBeenCalledWith(
+      created.sessionId,
+      1,
+      NOW.toISOString(),
+      "2026-12-19T10:30:00.000Z",
+    );
+    expect(getSaved()?.version).toBe(2);
+  });
+
   it("revokes the resolved session durably and does not revoke unknown handles", async () => {
     const { store, getSaved } = makeStore();
     const created = await createBffSession(
@@ -162,13 +188,14 @@ describe("BFF session lifecycle service", () => {
         throw new Error("store unavailable");
       }),
       replaceCredentials: vi.fn(async () => false),
+      touch: vi.fn(async () => false),
       revoke: vi.fn(async () => false),
     } satisfies BffSessionStore;
 
     await expect(
       createBffSession({ credentialEnvelope: ENVELOPE }, dependencies(store)),
     ).rejects.toThrow("store unavailable");
-    await expect(resolveBffSession("A".repeat(43), dependencies(store))).rejects.toThrow(
+    await expect(resolveBffSession("A".repeat(42), dependencies(store))).rejects.toThrow(
       "store unavailable",
     );
   });
