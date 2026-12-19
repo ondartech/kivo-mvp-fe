@@ -1,5 +1,3 @@
-import "server-only";
-
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
 export const BFF_CSRF_COOKIE_NAME = "__Host-ondar_csrf";
