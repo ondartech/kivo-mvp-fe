@@ -87,7 +87,7 @@ export type BffOAuthDependencies = {
   core: BffOAuthCoreClient;
   transactionProtector: BffOAuthTransactionProtector;
   sessions: BffOAuthSessionRuntime;
-  callbackUri: string;
+  callbackUris: Record<BffOAuthProvider, string>;
   now?: () => number;
 };
 
@@ -289,7 +289,7 @@ export async function startBffOAuth(
 ): Promise<BffOAuthStartOutcome> {
   setNoStore(response);
   validateProvider(providerValue);
-  const callbackUri = validateCallbackUri(dependencies.callbackUri).toString();
+  const callbackUri = validateCallbackUri(dependencies.callbackUris[providerValue]).toString();
   let started: BffOAuthStartResult;
   try {
     started = await dependencies.core.start(providerValue, callbackUri);
@@ -372,7 +372,7 @@ export async function completeBffOAuth(
     if (!isTransaction(decoded)) throw new BffOAuthFlowError();
 
     const now = nowSeconds(dependencies);
-    const callbackUri = validateCallbackUri(dependencies.callbackUri).toString();
+    const callbackUri = validateCallbackUri(dependencies.callbackUris[input.provider]).toString();
     if (
       decoded.provider !== input.provider ||
       decoded.state !== input.state ||
