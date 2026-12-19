@@ -165,10 +165,22 @@ export async function createBffSession(
     throw new BffSessionCreationOutcomeAmbiguousError(invalidationConfirmed);
   }
 
-  const createdAtMs = Date.parse(record.createdAt);
-  const lastActivityAtMs = Date.parse(record.lastActivityAt);
-  const idleExpiryMs = Date.parse(record.idleExpiresAt);
-  const storedAbsoluteExpiryMs = Date.parse(record.absoluteExpiresAt);
+  const createdAtMs =
+    record && typeof record.createdAt === "string"
+      ? Date.parse(record.createdAt)
+      : Number.NaN;
+  const lastActivityAtMs =
+    record && typeof record.lastActivityAt === "string"
+      ? Date.parse(record.lastActivityAt)
+      : Number.NaN;
+  const idleExpiryMs =
+    record && typeof record.idleExpiresAt === "string"
+      ? Date.parse(record.idleExpiresAt)
+      : Number.NaN;
+  const storedAbsoluteExpiryMs =
+    record && typeof record.absoluteExpiresAt === "string"
+      ? Date.parse(record.absoluteExpiresAt)
+      : Number.NaN;
 
   const validCreatedRecord =
     record !== null &&
