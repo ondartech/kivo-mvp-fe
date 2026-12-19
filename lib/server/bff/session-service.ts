@@ -110,6 +110,9 @@ export async function createBffSession(
     lastActivityAt: now.toISOString(),
     idleExpiresAt,
     absoluteExpiresAt,
+    version: 1,
+    revokedAt: null,
+    revocationReason: null,
   });
 
   return { sessionId, handle, absoluteExpiresAt, idleExpiresAt };
