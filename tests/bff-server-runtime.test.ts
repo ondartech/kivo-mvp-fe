@@ -58,7 +58,7 @@ describe("BFF server runtime composition", () => {
       },
       oauthTransactionProtection: {
         activeKeyId: KEY_ID,
-        keys: new Map([[KEY_ID, CREDENTIAL_KEY]]),
+        keys: new Map([[KEY_ID, OAUTH_KEY]]),
       },
     })).toThrow("BFF server runtime dependencies are incomplete");
   });
