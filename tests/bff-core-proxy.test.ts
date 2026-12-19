@@ -9,7 +9,7 @@ import type { BffRuntime } from "@/lib/server/bff/runtime";
 
 const ORIGIN = "https://app.getondar.com";
 const SESSION_ID = "9c4b26f0-1c0d-4c5a-9f36-4a4e9d2a3c11";
-const HANDLE = "h".repeat(43);
+const HANDLE = Buffer.alloc(32, 1).toString("base64url");
 const KEY = new Uint8Array(32).fill(9);
 const NOW = 1_797_000_000_000;
 
