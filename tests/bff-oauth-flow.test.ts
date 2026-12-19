@@ -342,8 +342,6 @@ describe("BFF server-side OAuth flow", () => {
       }),
     ).rejects.toMatchObject({ name: "BffOAuthFlowError" });
   });
-});
-
 
   it("revokes Core credentials when the token response cannot be safely serialized", async () => {
     const h = makeHarness();
@@ -379,3 +377,4 @@ describe("BFF server-side OAuth flow", () => {
     expect(h.dependencies.core.start).not.toHaveBeenCalled();
     expect(h.response.cookies.set).not.toHaveBeenCalled();
   });
+});
