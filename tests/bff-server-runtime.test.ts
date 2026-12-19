@@ -62,4 +62,29 @@ describe("BFF server runtime composition", () => {
       },
     })).toThrow("BFF server runtime dependencies are incomplete");
   });
+  it("rejects reuse of the session lookup key as the CSRF key", () => {
+    const shared = new Uint8Array(32).fill(8);
+    expect(() => createBffServerRuntime({
+      coreBaseUrl: "https://api.getondar.com",
+      callbackUris: {
+        google: "https://app.getondar.com/api/auth/callback/google",
+        microsoft: "https://app.getondar.com/api/auth/callback/microsoft",
+      },
+      lookupKey: shared,
+      csrfKey: new Uint8Array(shared),
+      allowedOrigins: ["https://app.getondar.com"],
+      workloadTokenProvider: {
+        issueAccessToken: vi.fn(async () => "signed-workload-jwt"),
+      },
+      credentialProtection: {
+        activeKeyId: KEY_ID,
+        keys: new Map([[KEY_ID, CREDENTIAL_KEY]]),
+      },
+      oauthTransactionProtection: {
+        activeKeyId: KEY_ID,
+        keys: new Map([[KEY_ID, OAUTH_KEY]]),
+      },
+    })).toThrow("BFF server runtime key material must be independent");
+  });
+
 });
