@@ -80,6 +80,9 @@ export async function fetchWithBff(
 
   const method = (init.method ?? "GET").toUpperCase();
   const headers = new Headers(init.headers);
+  headers.delete("Authorization");
+  headers.delete("Cookie");
+  headers.delete("X-Ondar-CSRF");
   const requestId = globalThis.crypto.randomUUID();
   headers.set("X-Request-Id", requestId);
   headers.set("X-Correlation-Id", requestId);
@@ -96,6 +99,8 @@ export async function fetchWithBff(
     method,
     headers,
     credentials: "same-origin",
+    mode: "same-origin",
+    redirect: "error",
     cache: "no-store",
   });
 }
