@@ -55,6 +55,20 @@ function validEnvelope(value: BffCredentialEnvelope): boolean {
   );
 }
 
+function sameEnvelope(
+  left: BffCredentialEnvelope,
+  right: BffCredentialEnvelope,
+): boolean {
+  return (
+    validEnvelope(left) &&
+    validEnvelope(right) &&
+    left.version === right.version &&
+    left.keyId === right.keyId &&
+    left.algorithm === right.algorithm &&
+    left.ciphertext === right.ciphertext
+  );
+}
+
 function getNow(dependencies: BffSessionDependencies): Date {
   const value = (dependencies.now ?? (() => new Date()))();
   if (!(value instanceof Date) || !Number.isFinite(value.getTime())) {
