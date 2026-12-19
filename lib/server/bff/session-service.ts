@@ -135,11 +135,25 @@ export async function createBffSession(
     idleTtlSeconds,
   });
 
+  const createdAtMs = Date.parse(record.createdAt);
+  const lastActivityAtMs = Date.parse(record.lastActivityAt);
+  const idleExpiryMs = Date.parse(record.idleExpiresAt);
+  const storedAbsoluteExpiryMs = Date.parse(record.absoluteExpiresAt);
+
   if (
     record.sessionId !== sessionId ||
     record.handleDigest !== handleDigest ||
+    record.credentialEnvelope !== credentialEnvelope ||
     record.version !== 1 ||
-    record.revokedAt !== null
+    record.revokedAt !== null ||
+    record.revocationReason !== null ||
+    !Number.isFinite(createdAtMs) ||
+    !Number.isFinite(lastActivityAtMs) ||
+    !Number.isFinite(idleExpiryMs) ||
+    storedAbsoluteExpiryMs !== requestedCoreExpiry ||
+    lastActivityAtMs < createdAtMs ||
+    idleExpiryMs <= lastActivityAtMs ||
+    idleExpiryMs > storedAbsoluteExpiryMs
   ) {
     throw new Error("BFF session store returned an invalid created record");
   }
@@ -186,11 +200,19 @@ export async function resolveBffSession(
     return null;
   }
 
+  const createdAt = Date.parse(record.createdAt);
+  const lastActivityAt = Date.parse(record.lastActivityAt);
   const idleExpiry = Date.parse(record.idleExpiresAt);
   const absoluteExpiry = Date.parse(record.absoluteExpiresAt);
   if (
+    !/^[a-f0-9]{64}$/.test(record.handleDigest) ||
+    record.revocationReason !== null ||
+    !Number.isFinite(createdAt) ||
+    !Number.isFinite(lastActivityAt) ||
     !Number.isFinite(idleExpiry) ||
     !Number.isFinite(absoluteExpiry) ||
+    lastActivityAt < createdAt ||
+    idleExpiry <= lastActivityAt ||
     idleExpiry > absoluteExpiry
   ) {
     return null;
