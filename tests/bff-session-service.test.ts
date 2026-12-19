@@ -364,6 +364,132 @@ describe("BFF session lifecycle service", () => {
     await expect(resolveBffSession(created.handle, deps)).resolves.toBeNull();
   });
 
+  it("serializes concurrent credential CAS attempts so only one writer wins", async () => {
+    const { store, getSaved } = makeStore();
+    const { protector } = makeProtector();
+    const deps = dependencies(store, protector);
+    const created = await createBffSession({ credentialPayload: PAYLOAD }, deps);
+
+    const outcomes = await Promise.all([
+      replaceBffCredentialPayload(created.handle, Buffer.from('{"generation":2}'), deps),
+      replaceBffCredentialPayload(created.handle, Buffer.from('{"generation":3}'), deps),
+    ]);
+
+    expect(outcomes.filter(Boolean)).toHaveLength(1);
+    expect(outcomes.filter((value) => !value)).toHaveLength(1);
+    expect(getSaved()?.version).toBe(3);
+    expect(getSaved()?.revokedAt).toBe(NOW.toISOString());
+    expect(getSaved()?.revocationReason).toBe("credential_store_outcome_ambiguous");
+  });
+
+  it("revokes the session when credential replacement has an ambiguous store outcome", async () => {
+    const { store, getSaved } = makeStore();
+    const { protector } = makeProtector();
+    const deps = dependencies(store, protector);
+    const created = await createBffSession({ credentialPayload: PAYLOAD }, deps);
+    const ambiguousStore = {
+      ...store,
+      replaceCredentials: vi.fn(async () => {
+        throw new Error("commit acknowledgement lost");
+      }),
+    } satisfies BffSessionStore;
+
+    await expect(
+      replaceBffCredentialPayload(
+        created.handle,
+        Buffer.from('{"refresh_token":"rotated"}'),
+        dependencies(ambiguousStore, protector),
+      ),
+    ).rejects.toMatchObject({
+      name: "BffCredentialReplacementOutcomeAmbiguousError",
+      sessionInvalidationConfirmed: true,
+    });
+
+    expect(ambiguousStore.revoke).toHaveBeenCalledWith(
+      created.sessionId,
+      "credential_store_outcome_ambiguous",
+    );
+    expect(getSaved()?.revokedAt).toBe(NOW.toISOString());
+    await expect(resolveBffSession(created.handle, deps)).resolves.toBeNull();
+  });
+
+  it("surfaces an ambiguous replacement when durable session invalidation cannot be confirmed", async () => {
+    const { store } = makeStore();
+    const { protector } = makeProtector();
+    const deps = dependencies(store, protector);
+    const created = await createBffSession({ credentialPayload: PAYLOAD }, deps);
+    const failingStore = {
+      ...store,
+      replaceCredentials: vi.fn(async () => {
+        throw new Error("commit outcome unknown");
+      }),
+      revoke: vi.fn(async () => {
+        throw new Error("revocation store unavailable");
+      }),
+    } satisfies BffSessionStore;
+
+    await expect(
+      replaceBffCredentialPayload(
+        created.handle,
+        Buffer.from('{"refresh_token":"rotated"}'),
+        dependencies(failingStore, protector),
+      ),
+    ).rejects.toMatchObject({
+      name: "BffCredentialReplacementOutcomeAmbiguousError",
+      sessionInvalidationConfirmed: false,
+      invalidationError: expect.objectContaining({ message: "revocation store unavailable" }),
+    });
+  });
+
+  it("invalidates the session after a stale credential CAS instead of retaining an uncertain token generation", async () => {
+    const { store, getSaved } = makeStore();
+    const { protector } = makeProtector();
+    const deps = dependencies(store, protector);
+    const created = await createBffSession({ credentialPayload: PAYLOAD }, deps);
+    const staleStore = {
+      ...store,
+      replaceCredentials: vi.fn(async () => false),
+    } satisfies BffSessionStore;
+
+    await expect(
+      replaceBffCredentialPayload(
+        created.handle,
+        Buffer.from('{"refresh_token":"rotated"}'),
+        dependencies(staleStore, protector),
+      ),
+    ).resolves.toBe(false);
+
+    expect(staleStore.revoke).toHaveBeenCalledWith(
+      created.sessionId,
+      "credential_store_outcome_ambiguous",
+    );
+    expect(getSaved()?.revokedAt).toBe(NOW.toISOString());
+  });
+
+  it("makes revocation win whether it races before or after an idle touch", async () => {
+    const first = makeStore();
+    const firstProtector = makeProtector();
+    const firstDeps = dependencies(first.store, firstProtector.protector);
+    const firstSession = await createBffSession({ credentialPayload: PAYLOAD }, firstDeps);
+
+    const touchThenRevoke = await Promise.all([
+      first.store.touch(firstSession.sessionId, 1, 604800),
+      first.store.revoke(firstSession.sessionId, "security_response"),
+    ]);
+    expect(touchThenRevoke).toEqual([true, true]);
+    expect(first.getSaved()?.revokedAt).toBe(NOW.toISOString());
+    await expect(touchBffSession(firstSession.handle, firstDeps)).resolves.toBe(false);
+
+    const second = makeStore();
+    const secondProtector = makeProtector();
+    const secondDeps = dependencies(second.store, secondProtector.protector);
+    const secondSession = await createBffSession({ credentialPayload: PAYLOAD }, secondDeps);
+
+    expect(await second.store.revoke(secondSession.sessionId, "logout")).toBe(true);
+    expect(await second.store.touch(secondSession.sessionId, 1, 604800)).toBe(false);
+    expect(second.getSaved()?.revokedAt).toBe(NOW.toISOString());
+  });
+
   it("fails closed on invalid lookup-key configuration and durable store failures", async () => {
     const { store } = makeStore();
     const { protector } = makeProtector();
