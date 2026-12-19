@@ -1,28 +1,21 @@
 import { randomUUID } from "node:crypto";
 
-import {
-  BFF_SESSION_COOKIE_NAME,
-} from "@/lib/server/bff/session-contract";
+import { BFF_SESSION_COOKIE_NAME } from "@/lib/server/bff/session-contract";
 import {
   BFF_CSRF_COOKIE_NAME,
-  BFF_CSRF_TTL_SECONDS,
   bffCsrfClearCookieHeader,
   bffCsrfSetCookieHeader,
   createBffCsrfToken,
   verifyBffCsrfToken,
 } from "@/lib/server/bff/csrf-protection";
-import {
-  resolveCoreProxyOperation,
-  type CoreProxyOperation,
-} from "@/lib/server/bff/core-proxy-policy";
+import { resolveCoreProxyOperation } from "@/lib/server/bff/core-proxy-policy";
 import type { BffRuntime } from "@/lib/server/bff/runtime";
 import {
   BffCredentialReadError,
   BffSessionStoreUnavailableError,
 } from "@/lib/server/bff/session-service";
 
-type FetchInit = RequestInit & { duplex?: "half" };
-type FetchLike = (input: URL, init: FetchInit) => Promise<Response>;
+type FetchLike = (input: URL, init: RequestInit) => Promise<Response>;
 
 type CoreProxyOptions = {
   coreBaseUrl: string;
@@ -51,14 +44,6 @@ const MAX_QUERY_CREDENTIAL_NAMES = new Set([
   "authorization",
   "code_verifier",
 ]);
-const FORBIDDEN_RESPONSE_HEADERS = new Set([
-  "set-cookie",
-  "set-cookie2",
-  "location",
-  "www-authenticate",
-  "access-control-allow-origin",
-  "access-control-allow-credentials",
-]);
 const RESPONSE_HEADERS = [
   "content-type",
   "content-disposition",
@@ -78,6 +63,9 @@ const REQUEST_HEADERS = [
   "range",
   "prefer",
 ] as const;
+
+class RequestBodyTooLargeError extends Error {}
+class RequestBodyInvalidError extends Error {}
 
 function validateCoreBaseUrl(value: string): URL {
   let url: URL;
@@ -141,10 +129,7 @@ function parseCookies(request: Request): CookieValues {
   const header = request.headers.get("cookie") ?? "";
   const values = new Map<string, string | undefined>();
   if (header.length > MAX_COOKIE_HEADER_BYTES) {
-    return {
-      get: () => undefined,
-      raw: () => null,
-    };
+    return { get: () => undefined, raw: () => null };
   }
 
   for (const part of header.split(";")) {
@@ -153,11 +138,8 @@ function parseCookies(request: Request): CookieValues {
     const name = part.slice(0, separator).trim();
     const value = part.slice(separator + 1).trim();
     if (!name || name.length > 192) continue;
-    if (values.has(name)) {
-      values.set(name, undefined);
-    } else {
-      values.set(name, value.length <= 4096 ? value : undefined);
-    }
+    if (values.has(name)) values.set(name, undefined);
+    else values.set(name, value.length <= 4096 ? value : undefined);
   }
 
   return {
@@ -183,7 +165,12 @@ function noStoreHeaders(extra?: HeadersInit): Headers {
   return headers;
 }
 
-function jsonError(status: number, code: string, message: string, extra?: HeadersInit): Response {
+function jsonError(
+  status: number,
+  code: string,
+  message: string,
+  extra?: HeadersInit,
+): Response {
   const headers = noStoreHeaders(extra);
   headers.set("Content-Type", "application/json; charset=utf-8");
   return new Response(
@@ -229,19 +216,18 @@ function buildRequestHeaders(
   }
 
   const requestId =
-    safeHeaderValue(request.headers.get("x-request-id"), 128) ??
-    randomUUID();
+    safeHeaderValue(request.headers.get("x-request-id"), 128) ?? randomUUID();
   const correlationId =
-    safeHeaderValue(request.headers.get("x-correlation-id"), 128) ??
-    requestId;
+    safeHeaderValue(request.headers.get("x-correlation-id"), 128) ?? requestId;
   headers.set("X-Request-Id", requestId);
   headers.set("X-Correlation-Id", correlationId);
 
-  const idempotencyKey = safeHeaderValue(
-    request.headers.get("idempotency-key"),
-    128,
-  );
-  if (idempotencyKey !== null) headers.set("Idempotency-Key", idempotencyKey);
+  const rawIdempotencyKey = request.headers.get("idempotency-key");
+  if (rawIdempotencyKey !== null) {
+    const idempotencyKey = safeHeaderValue(rawIdempotencyKey, 128);
+    if (idempotencyKey === null) throw new Error("Invalid idempotency key");
+    headers.set("Idempotency-Key", idempotencyKey);
+  }
 
   if (hasBody) {
     const contentType = safeHeaderValue(request.headers.get("content-type"), 256);
@@ -261,53 +247,48 @@ function validateQuery(url: URL): boolean {
   return true;
 }
 
-function validateDeclaredLength(request: Request, maxBytes: number): number | null {
+function validateDeclaredLength(request: Request, maxBytes: number): void {
   const raw = request.headers.get("content-length");
-  if (raw === null) return null;
+  if (raw === null) return;
   const value = Number(raw);
-  if (!Number.isSafeInteger(value) || value < 0 || value > maxBytes) {
-    throw new RangeError("Request body exceeds the permitted bound");
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new RequestBodyInvalidError();
   }
-  return value;
+  if (value > maxBytes) throw new RequestBodyTooLargeError();
 }
 
-function boundedRequestBody(
-  body: ReadableStream<Uint8Array>,
+async function readBoundedRequestBody(
+  request: Request,
   maxBytes: number,
-): ReadableStream<Uint8Array> {
-  const reader = body.getReader();
+): Promise<Buffer | null> {
+  if (!request.body) return null;
+  validateDeclaredLength(request, maxBytes);
+
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
   let total = 0;
-  return new ReadableStream<Uint8Array>({
-    async pull(controller) {
-      try {
-        const part = await reader.read();
-        if (part.done) {
-          controller.close();
-          return;
+  try {
+    while (true) {
+      const part = await reader.read();
+      if (part.done) break;
+      total += part.value.byteLength;
+      if (total > maxBytes) {
+        try {
+          await reader.cancel();
+        } catch {
+          // Preserve the request-size failure.
         }
-        total += part.value.byteLength;
-        if (total > maxBytes) {
-          try {
-            await reader.cancel();
-          } catch {
-            // Preserve the request-size failure.
-          }
-          controller.error(new RangeError("Request body exceeds the permitted bound"));
-          return;
-        }
-        controller.enqueue(part.value);
-      } catch {
-        controller.error(new Error("Request body stream is unavailable"));
+        throw new RequestBodyTooLargeError();
       }
-    },
-    async cancel(reason) {
-      try {
-        await reader.cancel(reason);
-      } catch {
-        // Cancellation must not expose stream/provider diagnostics.
-      }
-    },
-  });
+      chunks.push(part.value);
+    }
+  } catch (error) {
+    if (error instanceof RequestBodyTooLargeError) throw error;
+    throw new RequestBodyInvalidError();
+  }
+
+  if (total === 0) return Buffer.alloc(0);
+  return Buffer.concat(chunks.map((chunk) => Buffer.from(chunk)), total);
 }
 
 function parseCredentialPayload(value: Uint8Array): {
@@ -352,23 +333,26 @@ function parseCredentialPayload(value: Uint8Array): {
 function proxyUpstreamResponse(upstream: Response): Response {
   if (upstream.status >= 300 && upstream.status < 400) {
     void upstream.body?.cancel().catch(() => undefined);
-    return jsonError(502, "CORE_PROXY_UNAVAILABLE", "The requested service is temporarily unavailable");
+    return jsonError(
+      502,
+      "CORE_PROXY_UNAVAILABLE",
+      "The requested service is temporarily unavailable",
+    );
   }
 
   const headers = noStoreHeaders();
   for (const name of RESPONSE_HEADERS) {
-    if (FORBIDDEN_RESPONSE_HEADERS.has(name)) continue;
     const value = upstream.headers.get(name);
     if (value !== null) headers.set(name, value);
   }
 
-  const body = upstream.status === 204 || upstream.status === 304
-    ? null
-    : upstream.body;
-  return new Response(body, {
-    status: upstream.status,
-    headers,
-  });
+  const body =
+    upstream.status === 204 ||
+    upstream.status === 205 ||
+    upstream.status === 304
+      ? null
+      : upstream.body;
+  return new Response(body, { status: upstream.status, headers });
 }
 
 function clearSessionCookies(headers: Headers): void {
@@ -381,6 +365,7 @@ function clearSessionCookies(headers: Headers): void {
 
 function inactiveSessionResponse(): Response {
   const headers = noStoreHeaders();
+  headers.set("Content-Type", "application/json; charset=utf-8");
   clearSessionCookies(headers);
   return new Response(
     JSON.stringify({
@@ -390,7 +375,7 @@ function inactiveSessionResponse(): Response {
         details: {},
       },
     }),
-    { status: 401, headers: new Headers([...headers, ["Content-Type", "application/json; charset=utf-8"]]) },
+    { status: 401, headers },
   );
 }
 
@@ -456,9 +441,12 @@ export function createBffCoreProxy(options: CoreProxyOptions): BffCoreProxy {
       try {
         resolved = await resolveSession(request);
       } catch {
-        return jsonError(503, "SESSION_STATE_UNAVAILABLE", "Authentication is temporarily unavailable", {
-          "Retry-After": "3",
-        });
+        return jsonError(
+          503,
+          "SESSION_STATE_UNAVAILABLE",
+          "Authentication is temporarily unavailable",
+          { "Retry-After": "3" },
+        );
       }
       if (!resolved.record) return inactiveSessionResponse();
 
@@ -479,9 +467,12 @@ export function createBffCoreProxy(options: CoreProxyOptions): BffCoreProxy {
       try {
         token = createBffCsrfToken(resolved.record.sessionId, options.csrfKey, now());
       } catch {
-        return jsonError(503, "REQUEST_VERIFICATION_UNAVAILABLE", "Request verification is temporarily unavailable", {
-          "Retry-After": "3",
-        });
+        return jsonError(
+          503,
+          "REQUEST_VERIFICATION_UNAVAILABLE",
+          "Request verification is temporarily unavailable",
+          { "Retry-After": "3" },
+        );
       }
       const headers = noStoreHeaders();
       headers.append("Set-Cookie", bffCsrfSetCookieHeader(token));
@@ -491,9 +482,7 @@ export function createBffCoreProxy(options: CoreProxyOptions): BffCoreProxy {
     async handle(request: Request, pathSegments: readonly string[]): Promise<Response> {
       const method = request.method.toUpperCase();
       const operation = resolveCoreProxyOperation(method, pathSegments);
-      if (!operation) {
-        return jsonError(404, "RESOURCE_NOT_FOUND", "Resource not found");
-      }
+      if (!operation) return jsonError(404, "RESOURCE_NOT_FOUND", "Resource not found");
 
       const url = new URL(request.url);
       if (!validateQuery(url)) {
@@ -509,9 +498,12 @@ export function createBffCoreProxy(options: CoreProxyOptions): BffCoreProxy {
       try {
         resolved = await resolveSession(request);
       } catch {
-        return jsonError(503, "SESSION_STATE_UNAVAILABLE", "Authentication is temporarily unavailable", {
-          "Retry-After": "3",
-        });
+        return jsonError(
+          503,
+          "SESSION_STATE_UNAVAILABLE",
+          "Authentication is temporarily unavailable",
+          { "Retry-After": "3" },
+        );
       }
       if (!resolved.record) return inactiveSessionResponse();
 
@@ -528,13 +520,6 @@ export function createBffCoreProxy(options: CoreProxyOptions): BffCoreProxy {
         ) {
           return jsonError(403, "CSRF_VALIDATION_FAILED", "Request verification failed");
         }
-      }
-
-      let declaredLength: number | null;
-      try {
-        declaredLength = validateDeclaredLength(request, maxRequestBytes);
-      } catch {
-        return jsonError(413, "REQUEST_TOO_LARGE", "Request body exceeds the permitted bound");
       }
 
       const hasBody = request.body !== null;
@@ -556,73 +541,120 @@ export function createBffCoreProxy(options: CoreProxyOptions): BffCoreProxy {
         return jsonError(400, "INVALID_REQUEST", "GET request bodies are not supported");
       }
 
+      let body: Buffer | null;
+      try {
+        body = await readBoundedRequestBody(request, maxRequestBytes);
+      } catch (error) {
+        if (error instanceof RequestBodyTooLargeError) {
+          return jsonError(413, "REQUEST_TOO_LARGE", "Request body exceeds the permitted bound");
+        }
+        return jsonError(400, "INVALID_REQUEST", "Request body is invalid");
+      }
+      if (operation.bodyRequired && (!body || body.byteLength === 0)) {
+        body?.fill(0);
+        return jsonError(400, "REQUEST_BODY_REQUIRED", "Request body is required");
+      }
+
       const sessionHandle = resolved.cookies.get(BFF_SESSION_COOKIE_NAME)?.value ?? null;
       try {
         const touched = await options.sessions.touchSession(cookieRequest(resolved.cookies));
-        if (!touched) return inactiveSessionResponse();
+        if (!touched) {
+          body?.fill(0);
+          return inactiveSessionResponse();
+        }
       } catch {
-        return jsonError(503, "SESSION_STATE_UNAVAILABLE", "Authentication is temporarily unavailable", {
-          "Retry-After": "3",
-        });
+        body?.fill(0);
+        return jsonError(
+          503,
+          "SESSION_STATE_UNAVAILABLE",
+          "Authentication is temporarily unavailable",
+          { "Retry-After": "3" },
+        );
       }
 
-      const body = hasBody
-        ? boundedRequestBody(request.body as ReadableStream<Uint8Array>, maxRequestBytes)
-        : undefined;
-
       const target = new URL(operation.corePath + url.search, coreBaseUrl);
-      const dispatch = await options.sessions.dispatch(
-        sessionHandle,
-        async ({ credentialPayload }) => {
-          const credentials = parseCredentialPayload(credentialPayload);
-          if (!credentials) {
-            return jsonError(503, "CREDENTIALS_UNAVAILABLE", "Authentication is temporarily unavailable", {
-              "Retry-After": "3",
-            });
-          }
-          if (credentials.accessTokenExpiresAt <= now()) {
-            return jsonError(401, "AUTHENTICATION_EXPIRED", "Please sign in again");
-          }
+      try {
+        const dispatch = await options.sessions.dispatch(
+          sessionHandle,
+          async ({ credentialPayload }) => {
+            const credentials = parseCredentialPayload(credentialPayload);
+            if (!credentials) {
+              return jsonError(
+                503,
+                "CREDENTIALS_UNAVAILABLE",
+                "Authentication is temporarily unavailable",
+                { "Retry-After": "3" },
+              );
+            }
+            if (credentials.accessTokenExpiresAt <= now()) {
+              return jsonError(401, "AUTHENTICATION_EXPIRED", "Please sign in again");
+            }
 
-          let headers: Headers;
-          try {
-            headers = buildRequestHeaders(request, credentials.accessToken, hasBody);
-          } catch {
-            return jsonError(400, "INVALID_REQUEST", "Request headers are invalid");
-          }
+            let headers: Headers;
+            try {
+              headers = buildRequestHeaders(request, credentials.accessToken, body !== null);
+            } catch {
+              return jsonError(400, "INVALID_REQUEST", "Request headers are invalid");
+            }
 
-          const init: FetchInit = {
-            method: operation.method,
-            headers,
-            cache: "no-store",
-            credentials: "omit",
-            redirect: "manual",
-            signal: AbortSignal.timeout(timeoutMs),
-          };
-          if (body) {
-            init.body = body;
-            init.duplex = "half";
-          }
+            const init: RequestInit = {
+              method: operation.method,
+              headers,
+              cache: "no-store",
+              credentials: "omit",
+              redirect: "manual",
+              signal: AbortSignal.timeout(timeoutMs),
+              body: body ?? undefined,
+            };
 
-          // Invoke fetch before the first await: this is the durable admission's
-          // downstream dispatch boundary. No token or browser cookie is forwarded.
-          let upstreamPromise: Promise<Response>;
-          try {
-            upstreamPromise = requestFetch(target, init);
-          } catch {
-            return jsonError(502, "CORE_PROXY_UNAVAILABLE", "The requested service is temporarily unavailable");
-          }
-          try {
-            const upstream = await upstreamPromise;
-            return proxyUpstreamResponse(upstream);
-          } catch {
-            return jsonError(502, "CORE_PROXY_UNAVAILABLE", "The requested service is temporarily unavailable");
-          }
-        },
-      );
+            // Invoke fetch before the first await: this is the durable admission's
+            // downstream dispatch boundary. No browser cookie or token is forwarded.
+            let upstreamPromise: Promise<Response>;
+            try {
+              upstreamPromise = requestFetch(target, init);
+            } catch {
+              return jsonError(
+                502,
+                "CORE_PROXY_UNAVAILABLE",
+                "The requested service is temporarily unavailable",
+              );
+            }
+            try {
+              const upstream = await upstreamPromise;
+              return proxyUpstreamResponse(upstream);
+            } catch {
+              return jsonError(
+                502,
+                "CORE_PROXY_UNAVAILABLE",
+                "The requested service is temporarily unavailable",
+              );
+            }
+          },
+        );
 
-      if (!dispatch) return inactiveSessionResponse();
-      return dispatch.result;
+        if (!dispatch) return inactiveSessionResponse();
+        return dispatch.result;
+      } catch (error) {
+        if (
+          error instanceof BffCredentialReadError ||
+          error instanceof BffSessionStoreUnavailableError
+        ) {
+          return jsonError(
+            503,
+            "SESSION_STATE_UNAVAILABLE",
+            "Authentication is temporarily unavailable",
+            { "Retry-After": "3" },
+          );
+        }
+        return jsonError(
+          503,
+          "SESSION_STATE_UNAVAILABLE",
+          "Authentication is temporarily unavailable",
+          { "Retry-After": "3" },
+        );
+      } finally {
+        body?.fill(0);
+      }
     },
   });
 }
