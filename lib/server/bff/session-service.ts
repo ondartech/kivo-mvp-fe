@@ -313,9 +313,21 @@ export async function replaceBffCredentialPayload(
       throw new Error("Credential protector returned an invalid envelope");
     }
   } catch (error) {
-    // No store mutation has started, so the existing credential pair remains
-    // authoritative. Propagate the protection failure without revoking.
-    throw error;
+    // This operation follows a successful remote credential rotation. Even
+    // though the BFF store was not mutated, the predecessor Core refresh token
+    // may already be consumed, so the old server-side pair is no longer safe.
+    const invalidation = await invalidateAfterCredentialReplacementFailure(
+      record.sessionId,
+      dependencies,
+    );
+    throw new BffCredentialReplacementOutcomeAmbiguousError(
+      "BFF credential protection failed after Core credential rotation; the session must be invalidated and the browser must reauthenticate",
+      {
+        cause: error,
+        sessionInvalidationConfirmed: invalidation.confirmed,
+        invalidationError: invalidation.error,
+      },
+    );
   }
 
   let replaced: boolean;
