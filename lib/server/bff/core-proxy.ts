@@ -409,7 +409,7 @@ export function createBffCoreProxy(options: CoreProxyOptions): BffCoreProxy {
   if (
     !options ||
     !options.sessions ||
-    !options.csrfKey ||
+    !(options.csrfKey instanceof Uint8Array) ||
     options.csrfKey.byteLength < 32
   ) {
     throw new Error("BFF Core proxy dependencies are incomplete");
