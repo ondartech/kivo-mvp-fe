@@ -55,7 +55,7 @@ function makeHarness() {
     memberships: [{ organization_id: "org-1", role: "OWNER", status: "ACTIVE" }],
   };
   const dependencies: BffOAuthDependencies = {
-    callbackUri: CALLBACK,
+    callbackUris: { google: CALLBACK, microsoft: "https://app.getondar.com/api/auth/callback/microsoft" },
     now: () => NOW,
     transactionProtector: {
       seal: vi.fn(async (value) => Buffer.from(JSON.stringify(value)).toString("base64url")),
@@ -335,7 +335,7 @@ describe("BFF server-side OAuth flow", () => {
     await expect(
       startBffOAuth("google", h.response, {
         ...h.dependencies,
-        callbackUri: "https://user:pass@app.getondar.com/callback",
+        callbackUris: { google: "https://user:pass@app.getondar.com/callback", microsoft: "https://app.getondar.com/api/auth/callback/microsoft" },
       }),
     ).rejects.toMatchObject({ name: "BffOAuthFlowError" });
   });
