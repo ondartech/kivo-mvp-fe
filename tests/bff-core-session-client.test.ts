@@ -56,7 +56,9 @@ function makeClient(fetchImpl: (input: URL, init: RequestInit) => Promise<Respon
 }
 
 describe("Core BFF session HTTP client", () => {
-  it("creates a session with the endpoint-specific workload role and strict transport settings", async () => {
+  it(
+    "creates a session with the endpoint-specific role and strict transport settings",
+    async () => {
     const fetchImpl = vi.fn(async (_url: URL, _init: RequestInit) => response(record(), 201));
     const { client, issueAccessToken } = makeClient(fetchImpl);
 
