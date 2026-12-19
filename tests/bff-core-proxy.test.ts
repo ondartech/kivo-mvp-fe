@@ -299,6 +299,23 @@ describe("BFF Core proxy and CSRF boundary", () => {
     expect(h.fetchMock).not.toHaveBeenCalled();
   });
 
+  it("binds the supplied catch-all segments to the actual BFF request path", async () => {
+    const h = makeProxy();
+    const request = new Request(`${ORIGIN}/api/bff/core/organizations/org-1/memberships`, {
+      headers: { Cookie: sessionCookie(), "Sec-Fetch-Site": "same-origin" },
+    });
+
+    const response = await h.proxy.handle(request, [
+      "organizations",
+      "org-2",
+      "memberships",
+    ]);
+
+    expect(response.status).toBe(404);
+    expect(h.runtime.raw.resolveSession).not.toHaveBeenCalled();
+    expect(h.fetchMock).not.toHaveBeenCalled();
+  });
+
   it("does not proxy authentication or unknown Core operations", async () => {
     const h = makeProxy();
     const request = new Request(`${ORIGIN}/api/bff/core/auth/me`, {
