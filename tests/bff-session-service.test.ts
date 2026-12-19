@@ -101,7 +101,17 @@ function makeStore() {
       if (!saved || saved.sessionId !== sessionId || saved.version !== expectedVersion || saved.revokedAt) {
         return false;
       }
-      saved = { ...saved, version: saved.version + 1 };
+      // Activity renewal must not invalidate a concurrent credential-generation CAS.
+      saved = {
+        ...saved,
+        lastActivityAt: NOW.toISOString(),
+        idleExpiresAt: new Date(
+          Math.min(
+            NOW.getTime() + 604800 * 1000,
+            Date.parse(saved.absoluteExpiresAt),
+          ),
+        ).toISOString(),
+      };
       return true;
     }),
     revoke: vi.fn(async (sessionId: string, reason: string) => {
@@ -382,6 +392,25 @@ describe("BFF session lifecycle service", () => {
     await expect(
       replaceBffCredentialPayload(created.handle, PAYLOAD, dependencies(staleStore, protector)),
     ).resolves.toBe(false);
+  });
+
+  it("does not let ordinary activity renewal invalidate credential replacement", async () => {
+    const { store, getSaved } = makeStore();
+    const { protector } = makeProtector();
+    const deps = dependencies(store, protector);
+    const created = await createBffSession({ credentialPayload: PAYLOAD }, deps);
+
+    await expect(touchBffSession(created.handle, deps)).resolves.toBe(true);
+    expect(getSaved()?.version).toBe(1);
+
+    await expect(
+      replaceBffCredentialPayload(
+        created.handle,
+        Buffer.from('{"access_token":"rotated","refresh_token":"rotated"}'),
+        deps,
+      ),
+    ).resolves.toBe(true);
+    expect(getSaved()?.version).toBe(2);
   });
 
   it("renews idle expiry through a versioned database-time store operation", async () => {
