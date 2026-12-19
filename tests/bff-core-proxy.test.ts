@@ -194,6 +194,33 @@ describe("BFF Core proxy and CSRF boundary", () => {
     expect(h.runtime.raw.dispatch).not.toHaveBeenCalled();
   });
 
+  it("rejects same-origin state changes when the CSRF cookie/header proof is missing", async () => {
+    const h = makeProxy();
+    const request = new Request(`${ORIGIN}/api/bff/core/organizations/org-1/customers`, {
+      method: "POST",
+      headers: {
+        Cookie: sessionCookie(),
+        Origin: ORIGIN,
+        "Sec-Fetch-Site": "same-origin",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ name: "Example" }),
+    });
+
+    const response = await h.proxy.handle(request, [
+      "organizations",
+      "org-1",
+      "customers",
+    ]);
+
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({
+      detail: { code: "CSRF_VALIDATION_FAILED" },
+    });
+    expect(h.runtime.raw.dispatch).not.toHaveBeenCalled();
+    expect(h.fetchMock).not.toHaveBeenCalled();
+  });
+
   it("rejects cross-origin state-changing requests before session dispatch", async () => {
     const h = makeProxy();
     const csrf = createBffCsrfToken(SESSION_ID, KEY, NOW);
