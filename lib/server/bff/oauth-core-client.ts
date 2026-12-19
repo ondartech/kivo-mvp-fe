@@ -182,6 +182,11 @@ export function createBffOAuthCoreClient(options: CoreClientOptions): BffOAuthCo
       throw new BffOAuthCoreClientError();
     }
 
+    if (response.status === 204) {
+      if (!response.ok) throw new BffOAuthCoreClientError();
+      return undefined;
+    }
+
     let payload: unknown;
     try {
       payload = await readJson(response);
