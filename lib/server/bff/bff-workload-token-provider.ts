@@ -40,11 +40,11 @@ const ALLOWED_ROLES = new Set<BffSessionWorkloadRole>([
 const BASE64URL_PATTERN = /^[A-Za-z0-9_-]+$/;
 const DEFAULT_TTL_SECONDS = 120;
 
-function validIdentityClaim(value: string): boolean {
+function validIdentityClaim(value: string, maxLength: number): boolean {
   return (
     typeof value === "string" &&
     value.length >= 1 &&
-    value.length <= 512 &&
+    value.length <= maxLength &&
     value.trim() === value &&
     !/[\r\n]/.test(value)
   );
@@ -64,9 +64,9 @@ export function createBffWorkloadTokenProvider(
 ): BffWorkloadTokenProvider {
   if (
     !options ||
-    !validIdentityClaim(options.issuer) ||
-    !validIdentityClaim(options.audience) ||
-    !validIdentityClaim(options.subject) ||
+    !validIdentityClaim(options.issuer, 512) ||
+    !validIdentityClaim(options.audience, 255) ||
+    !validIdentityClaim(options.subject, 255) ||
     (options.algorithm !== "RS256" && options.algorithm !== "PS256") ||
     !options.signer ||
     typeof options.signer.sign !== "function"
