@@ -31,9 +31,8 @@ export function readBffCsrfCookie(cookieHeader: string): string | null {
 }
 
 async function ensureBffCsrfToken(): Promise<string> {
-  const existing = readBffCsrfCookie(document.cookie);
-  if (existing) return existing;
-
+  // Ask the server to validate/refresh the token so a key rotation or expiry
+  // cannot leave a syntactically valid but unusable cookie in the browser.
   let response: Response;
   try {
     response = await fetch("/api/bff/csrf", {
