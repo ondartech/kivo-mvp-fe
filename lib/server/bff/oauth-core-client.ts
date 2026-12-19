@@ -55,11 +55,49 @@ function boundedString(value: unknown, min: number, max: number): value is strin
 }
 
 async function readJson(response: Response): Promise<unknown> {
-  const text = await response.text();
-  if (new TextEncoder().encode(text).byteLength > MAX_RESPONSE_BYTES) {
+  const declaredLength = response.headers.get("content-length");
+  if (declaredLength !== null) {
+    const parsedLength = Number(declaredLength);
+    if (
+      !Number.isSafeInteger(parsedLength) ||
+      parsedLength < 0 ||
+      parsedLength > MAX_RESPONSE_BYTES
+    ) {
+      throw new BffOAuthCoreClientError();
+    }
+  }
+  if (!response.body) throw new BffOAuthCoreClientError();
+
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const part = await reader.read();
+      if (part.done) break;
+      total += part.value.byteLength;
+      if (total > MAX_RESPONSE_BYTES) {
+        try {
+          await reader.cancel();
+        } catch {
+          // Preserve the bounded-response failure.
+        }
+        throw new BffOAuthCoreClientError();
+      }
+      chunks.push(part.value);
+    }
+  } catch {
     throw new BffOAuthCoreClientError();
   }
+
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
   try {
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     return JSON.parse(text) as unknown;
   } catch {
     throw new BffOAuthCoreClientError();
