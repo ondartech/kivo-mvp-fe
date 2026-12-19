@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -66,7 +67,7 @@ function makeHarness() {
     },
     core: {
       start: vi.fn(async () => ({
-        authorization_url: `https://accounts.google.com/o/oauth2/v2/auth?state=${STATE}`,
+        authorization_url: `https://accounts.google.com/o/oauth2/v2/auth?response_type=code&state=${STATE}&code_challenge=${createHash("sha256").update(VERIFIER).digest("base64url")}&code_challenge_method=S256`,
         state: STATE,
         code_verifier: VERIFIER,
       })),
@@ -92,7 +93,7 @@ describe("BFF server-side OAuth flow", () => {
     const result = await startBffOAuth("google", h.request, h.response, h.dependencies);
 
     expect(result).toEqual({
-      authorizationUrl: `https://accounts.google.com/o/oauth2/v2/auth?state=${STATE}`,
+      authorizationUrl: `https://accounts.google.com/o/oauth2/v2/auth?response_type=code&state=${STATE}&code_challenge=${createHash("sha256").update(VERIFIER).digest("base64url")}&code_challenge_method=S256`,
       state: STATE,
     });
     expect(h.dependencies.transactionProtector.seal).toHaveBeenCalledWith(
