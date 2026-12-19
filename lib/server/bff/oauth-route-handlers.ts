@@ -68,6 +68,11 @@ function createCookieAdapters(request: Request): {
     response: responseAdapter,
     commit: (status, location) => {
       const outputHeaders = new Headers(headers);
+      if (!outputHeaders.has("Cache-Control")) {
+        outputHeaders.set("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
+        outputHeaders.set("Pragma", "no-cache");
+        outputHeaders.set("Expires", "0");
+      }
       if (location) outputHeaders.set("Location", location.toString());
       outputHeaders.set("Referrer-Policy", "no-referrer");
       outputHeaders.set("X-Content-Type-Options", "nosniff");
@@ -106,17 +111,6 @@ function loginErrorLocation(callbackUri: string, code: string): URL | null {
   }
 }
 
-function unavailableResponse(): Response {
-  return new Response(null, {
-    status: 503,
-    headers: {
-      "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
-      "Pragma": "no-cache",
-      "Expires": "0",
-      "Referrer-Policy": "no-referrer",
-    },
-  });
-}
 
 /**
  * Request/Response adapter for Next.js route handlers. It deliberately takes
@@ -152,7 +146,7 @@ export function createBffOAuthRouteHandlers(dependencies: BffOAuthDependencies) 
           dependencies.callbackUris[providerValue],
           "OAUTH_FAILED",
         );
-        return location ? adapters.commit(303, location) : unavailableResponse();
+        return location ? adapters.commit(303, location) : adapters.commit(503);
       }
     },
 
@@ -175,7 +169,7 @@ export function createBffOAuthRouteHandlers(dependencies: BffOAuthDependencies) 
           dependencies.callbackUris[providerValue],
           "OAUTH_FAILED",
         );
-        return location ? adapters.commit(303, location) : unavailableResponse();
+        return location ? adapters.commit(303, location) : adapters.commit(503);
       }
 
       let expectedCallback: URL | null = null;
@@ -219,7 +213,7 @@ export function createBffOAuthRouteHandlers(dependencies: BffOAuthDependencies) 
       } catch {
         location = null;
       }
-      return location ? adapters.commit(303, location) : unavailableResponse();
+      return location ? adapters.commit(303, location) : adapters.commit(503);
     },
   });
 }
