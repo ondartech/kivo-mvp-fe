@@ -9,7 +9,7 @@ describe("BFF Core proxy OpenAPI route policy", () => {
   it("derives a broad but explicit BearerAuth operation set from generated OpenAPI", () => {
     const summary = coreProxyPolicySummary();
 
-    expect(summary.operationCount).toBeGreaterThan(700);
+    expect(summary.operationCount).toBe(804);
     expect(summary.excludedPrefixes).toContain("/api/v1/auth/");
     expect(summary.excludedPrefixes).toContain("/api/v1/bff/");
   });
