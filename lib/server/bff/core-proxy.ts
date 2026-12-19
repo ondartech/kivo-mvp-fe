@@ -202,7 +202,7 @@ function safeHeaderValue(value: string | null, maxLength = 256): string | null {
     value === null ||
     value.length < 1 ||
     value.length > maxLength ||
-    /[\r\n\u0000]/.test(value)
+    /[\u0000-\u001f\u007f]/.test(value)
   ) {
     return null;
   }
