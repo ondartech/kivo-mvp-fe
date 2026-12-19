@@ -98,18 +98,17 @@ function isCanonicalSessionHandle(handle: string): boolean {
 
 export function digestBffSessionHandle(
   handle: string,
-  lookupKey: string,
+  lookupKey: Uint8Array,
 ): string {
   if (!isCanonicalSessionHandle(handle)) {
     throw new Error("Invalid BFF session handle");
   }
 
-  const key = Buffer.from(lookupKey, "utf8");
-  if (key.length < 32) {
+  if (lookupKey.byteLength < 32) {
     throw new Error("BFF session lookup key must contain at least 256 bits");
   }
 
-  return createHmac("sha256", key).update(handle, "utf8").digest("hex");
+  return createHmac("sha256", lookupKey).update(handle, "utf8").digest("hex");
 }
 
 export function bffSessionCookieOptions(
