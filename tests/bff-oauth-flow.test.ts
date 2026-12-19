@@ -340,3 +340,27 @@ describe("BFF server-side OAuth flow", () => {
     ).rejects.toMatchObject({ name: "BffOAuthFlowError" });
   });
 });
+
+
+  it("revokes Core credentials when the token response cannot be safely serialized", async () => {
+    const h = makeHarness();
+    vi.mocked(h.dependencies.core.exchange).mockResolvedValue({
+      ...h.login,
+      refresh_token: "short",
+    });
+    await startBffOAuth("google", h.response, h.dependencies);
+
+    const outcome = await completeBffOAuth(
+      { provider: "google", code: "code", state: STATE },
+      h.request,
+      h.response,
+      h.dependencies,
+    );
+
+    expect(outcome).toEqual({ status: "failed", errorCode: "OAUTH_FAILED" });
+    expect(h.dependencies.core.logout).toHaveBeenCalledWith({
+      accessToken: h.login.access_token,
+      refreshToken: "short",
+    });
+    expect(h.dependencies.sessions.createSession).not.toHaveBeenCalled();
+  });
