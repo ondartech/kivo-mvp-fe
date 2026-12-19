@@ -81,6 +81,24 @@ describe("provider-neutral BFF workload token provider", () => {
     })).toThrow(BffWorkloadTokenIssuanceError);
   });
 
+  it("enforces Core issuer, audience and subject claim bounds", () => {
+    const signer = { sign: async () => new Uint8Array(256).fill(1) };
+    expect(() => createBffWorkloadTokenProvider({
+      issuer: "issuer",
+      audience: "a".repeat(256),
+      subject: "subject",
+      algorithm: "RS256",
+      signer,
+    })).toThrow(BffWorkloadTokenIssuanceError);
+    expect(() => createBffWorkloadTokenProvider({
+      issuer: "issuer",
+      audience: "audience",
+      subject: "s".repeat(256),
+      algorithm: "RS256",
+      signer,
+    })).toThrow(BffWorkloadTokenIssuanceError);
+  });
+
   it("does not expose signer errors or accept malformed signatures", async () => {
     const unavailable = createBffWorkloadTokenProvider({
       issuer: "issuer",
