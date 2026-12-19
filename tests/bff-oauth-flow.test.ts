@@ -58,8 +58,8 @@ function makeHarness() {
     callbackUri: CALLBACK,
     now: () => NOW,
     transactionProtector: {
-      seal: vi.fn(async (value) => JSON.stringify(value)),
-      open: vi.fn(async (value) => JSON.parse(value)),
+      seal: vi.fn(async (value) => Buffer.from(JSON.stringify(value)).toString("base64url")),
+      open: vi.fn(async (value) => JSON.parse(Buffer.from(value, "base64url").toString("utf8"))),
     },
     core: {
       start: vi.fn(async () => ({
