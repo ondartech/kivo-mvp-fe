@@ -133,7 +133,11 @@ export async function resolveBffSession(
   }
 
   const record = await dependencies.store.findActiveByDigest(digest);
-  if (!record || record.revokedAt !== null) return null;
+  if (
+    !record ||
+    record.handleDigest !== digest ||
+    record.revokedAt !== null
+  ) return null;
 
   const nowMs = getNow(dependencies).getTime();
   const idleExpiry = Date.parse(record.idleExpiresAt);
