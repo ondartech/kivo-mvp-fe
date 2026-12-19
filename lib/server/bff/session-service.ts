@@ -131,10 +131,15 @@ export async function createBffSession(
   const sessionId = randomUUID();
   const handle = createBffSessionHandle();
   const handleDigest = digestBffSessionHandle(handle, dependencies.lookupKey);
-  const credentialEnvelope = await getProtector(dependencies).seal(
-    input.credentialPayload,
-    protectionContext(sessionId),
-  );
+  let credentialEnvelope: BffCredentialEnvelope;
+  try {
+    credentialEnvelope = await getProtector(dependencies).seal(
+      input.credentialPayload,
+      protectionContext(sessionId),
+    );
+  } catch {
+    throw new BffCredentialProtectionUnavailableError();
+  }
 
   if (!validEnvelope(credentialEnvelope)) {
     throw new Error("Credential protector returned an invalid envelope");
@@ -245,6 +250,13 @@ export async function resolveBffSession(
   }
 
   return record;
+}
+
+export class BffCredentialProtectionUnavailableError extends Error {
+  constructor() {
+    super("BFF credential protection is temporarily unavailable");
+    this.name = "BffCredentialProtectionUnavailableError";
+  }
 }
 
 export class BffSessionStoreUnavailableError extends Error {
