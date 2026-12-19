@@ -2,7 +2,6 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { createBffCsrfToken } from "@/lib/server/bff/csrf-protection";
 import {
   BffBrowserRequestError,
   fetchWithBff,
@@ -10,9 +9,7 @@ import {
 } from "@/lib/bff-browser-client";
 
 const ORIGIN = "https://app.getondar.com";
-const SESSION_ID = "9c4b26f0-1c0d-4c5a-9f36-4a4e9d2a3c11";
-const KEY = new Uint8Array(32).fill(9);
-const TOKEN = createBffCsrfToken(SESSION_ID, KEY, 1_797_000_000_000);
+const TOKEN = "A".repeat(96);
 
 afterEach(() => {
   vi.unstubAllGlobals();
