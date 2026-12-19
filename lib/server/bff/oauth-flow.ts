@@ -245,9 +245,25 @@ function serializeCredentialPayload(
     login.expires_in > 3600 ||
     !login.user ||
     typeof login.user.id !== "string" ||
+    login.user.id.length < 1 ||
+    login.user.id.length > 128 ||
     typeof login.user.email !== "string" ||
+    login.user.email.length < 3 ||
+    login.user.email.length > 320 ||
     !Array.isArray(login.memberships) ||
-    login.memberships.length > 256
+    login.memberships.length > 256 ||
+    login.memberships.some((membership) =>
+      !membership ||
+      typeof membership.organization_id !== "string" ||
+      membership.organization_id.length < 1 ||
+      membership.organization_id.length > 128 ||
+      typeof membership.role !== "string" ||
+      membership.role.length < 1 ||
+      membership.role.length > 64 ||
+      typeof membership.status !== "string" ||
+      membership.status.length < 1 ||
+      membership.status.length > 32
+    )
   ) {
     throw new BffOAuthFlowError();
   }
@@ -274,7 +290,12 @@ export async function startBffOAuth(
   setNoStore(response);
   validateProvider(providerValue);
   const callbackUri = validateCallbackUri(dependencies.callbackUri).toString();
-  const started = await dependencies.core.start(providerValue, callbackUri);
+  let started: BffOAuthStartResult;
+  try {
+    started = await dependencies.core.start(providerValue, callbackUri);
+  } catch {
+    throw new BffOAuthFlowError();
+  }
 
   validateState(started.state);
   validateCodeVerifier(started.code_verifier);
@@ -292,11 +313,15 @@ export async function startBffOAuth(
     issuedAt,
     expiresAt: issuedAt + BFF_OAUTH_TRANSACTION_TTL_SECONDS,
   };
-  const protectedValue = await dependencies.transactionProtector.seal(transaction);
+  let protectedValue: string;
+  try {
+    protectedValue = await dependencies.transactionProtector.seal(transaction);
+  } catch {
+    throw new BffOAuthFlowError();
+  }
   if (
     typeof protectedValue !== "string" ||
-    protectedValue.length < 32 ||
-    protectedValue.length > 3000
+    !/^[A-Za-z0-9._~-]{32,3000}$/.test(protectedValue)
   ) {
     throw new BffOAuthFlowError();
   }
