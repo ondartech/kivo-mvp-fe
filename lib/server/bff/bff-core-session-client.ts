@@ -211,7 +211,11 @@ async function readBoundedJson(response: Response): Promise<unknown> {
 export function createBffCoreSessionClient(
   options: ClientOptions,
 ): BffSessionStore & BffDispatchAdmissionStore {
-  if (!options || !options.tokenProvider || typeof options.tokenProvider.issueAccessToken !== "function") {
+  if (
+    !options ||
+    !options.tokenProvider ||
+    typeof options.tokenProvider.issueAccessToken !== "function"
+  ) {
     throw new BffCoreSessionClientError();
   }
   const baseUrl = validateBaseUrl(options.baseUrl);
