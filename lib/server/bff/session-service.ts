@@ -257,6 +257,40 @@ export async function readBffCredentialPayload(
  * during lookup. The store must atomically reject stale writers and update the
  * envelope, activity timestamp, idle expiry and version as one operation.
  */
+export class BffCredentialReplacementOutcomeAmbiguousError extends Error {
+  readonly sessionInvalidationConfirmed: boolean;
+  readonly invalidationError: unknown;
+
+  constructor(
+    message: string,
+    options: {
+      cause: unknown;
+      sessionInvalidationConfirmed: boolean;
+      invalidationError?: unknown;
+    },
+  ) {
+    super(message, { cause: options.cause });
+    this.name = "BffCredentialReplacementOutcomeAmbiguousError";
+    this.sessionInvalidationConfirmed = options.sessionInvalidationConfirmed;
+    this.invalidationError = options.invalidationError;
+  }
+}
+
+async function invalidateAfterCredentialReplacementFailure(
+  sessionId: string,
+  dependencies: BffSessionDependencies,
+): Promise<{ confirmed: boolean; error?: unknown }> {
+  try {
+    const confirmed = await dependencies.store.revoke(
+      sessionId,
+      "credential_store_outcome_ambiguous",
+    );
+    return { confirmed };
+  } catch (error) {
+    return { confirmed: false, error };
+  }
+}
+
 export async function replaceBffCredentialPayload(
   handle: string | null | undefined,
   credentialPayload: Uint8Array,
@@ -269,20 +303,65 @@ export async function replaceBffCredentialPayload(
   const record = await resolveBffSession(handle, dependencies);
   if (!record) return false;
 
-  const credentialEnvelope = await getProtector(dependencies).seal(
-    credentialPayload,
-    protectionContext(record.sessionId),
-  );
-  if (!validEnvelope(credentialEnvelope)) {
-    throw new Error("Credential protector returned an invalid envelope");
+  let credentialEnvelope: BffCredentialEnvelope;
+  try {
+    credentialEnvelope = await getProtector(dependencies).seal(
+      credentialPayload,
+      protectionContext(record.sessionId),
+    );
+    if (!validEnvelope(credentialEnvelope)) {
+      throw new Error("Credential protector returned an invalid envelope");
+    }
+  } catch (error) {
+    // No store mutation has started, so the existing credential pair remains
+    // authoritative. Propagate the protection failure without revoking.
+    throw error;
   }
 
-  return dependencies.store.replaceCredentials({
-    sessionId: record.sessionId,
-    expectedVersion: record.version,
-    credentialEnvelope,
-    idleTtlSeconds: getIdleTtl(dependencies),
-  });
+  let replaced: boolean;
+  try {
+    replaced = await dependencies.store.replaceCredentials({
+      sessionId: record.sessionId,
+      expectedVersion: record.version,
+      credentialEnvelope,
+      idleTtlSeconds: getIdleTtl(dependencies),
+    });
+  } catch (error) {
+    const invalidation = await invalidateAfterCredentialReplacementFailure(
+      record.sessionId,
+      dependencies,
+    );
+    throw new BffCredentialReplacementOutcomeAmbiguousError(
+      "BFF credential replacement outcome is ambiguous; the session must be invalidated and the browser must reauthenticate",
+      {
+        cause: error,
+        sessionInvalidationConfirmed: invalidation.confirmed,
+        invalidationError: invalidation.error,
+      },
+    );
+  }
+
+  if (replaced) return true;
+
+  // A stale CAS after a remote refresh can leave the BFF unable to prove which
+  // Core credential generation is durable. Revoke rather than retain a
+  // potentially unusable predecessor credential pair.
+  const invalidation = await invalidateAfterCredentialReplacementFailure(
+    record.sessionId,
+    dependencies,
+  );
+  if (!invalidation.confirmed) {
+    throw new BffCredentialReplacementOutcomeAmbiguousError(
+      "BFF credential replacement lost its version race and session invalidation was not confirmed",
+      {
+        cause: new Error("Credential replacement compare-and-swap returned false"),
+        sessionInvalidationConfirmed: false,
+        invalidationError: invalidation.error,
+      },
+    );
+  }
+
+  return false;
 }
 
 export async function touchBffSession(
