@@ -3,6 +3,7 @@ import {
   createBffCoreSessionClient,
   type BffWorkloadTokenProvider,
 } from "@/lib/server/bff/bff-core-session-client";
+import { createBffCoreProxy, type BffCoreProxy } from "@/lib/server/bff/core-proxy";
 import { createBffOAuthCoreClient } from "@/lib/server/bff/oauth-core-client";
 import { createBffOAuthRouteHandlers } from "@/lib/server/bff/oauth-route-handlers";
 import { createAesGcmOAuthTransactionProtector } from "@/lib/server/bff/oauth-transaction-protector";
@@ -15,6 +16,8 @@ export type BffServerRuntimeOptions = {
   coreBaseUrl: string;
   callbackUris: Record<BffOAuthProvider, string>;
   lookupKey: Uint8Array;
+  csrfKey: Uint8Array;
+  allowedOrigins: readonly string[];
   workloadTokenProvider: BffWorkloadTokenProvider;
   credentialProtection: {
     activeKeyId: string;
@@ -40,11 +43,15 @@ export type BffServerRuntimeOptions = {
 export function createBffServerRuntime(options: BffServerRuntimeOptions): {
   sessions: BffRuntime;
   oauth: ReturnType<typeof createBffOAuthRouteHandlers>;
+  proxy: BffCoreProxy;
 } {
   if (
     !options ||
     !(options.lookupKey instanceof Uint8Array) ||
     options.lookupKey.byteLength < 32 ||
+    !(options.csrfKey instanceof Uint8Array) ||
+    options.csrfKey.byteLength < 32 ||
+    !Array.isArray(options.allowedOrigins) ||
     !options.workloadTokenProvider
   ) {
     throw new Error("BFF server runtime dependencies are incomplete");
@@ -75,6 +82,16 @@ export function createBffServerRuntime(options: BffServerRuntimeOptions): {
   const transactionProtector = createAesGcmOAuthTransactionProtector(
     options.oauthTransactionProtection,
   );
+  const proxy = createBffCoreProxy({
+    coreBaseUrl: options.coreBaseUrl,
+    sessions,
+    allowedOrigins: options.allowedOrigins,
+    csrfKey: options.csrfKey,
+    fetch: options.fetch,
+    timeoutMs: options.timeoutMs,
+    now: options.now ? () => options.now!().getTime() : undefined,
+  });
+
   const oauth = createBffOAuthRouteHandlers({
     core: oauthCore,
     transactionProtector,
@@ -83,5 +100,5 @@ export function createBffServerRuntime(options: BffServerRuntimeOptions): {
     now: options.now ? () => options.now!().getTime() : undefined,
   });
 
-  return Object.freeze({ sessions, oauth });
+  return Object.freeze({ sessions, oauth, proxy });
 }
