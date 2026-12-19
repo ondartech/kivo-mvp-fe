@@ -12,6 +12,32 @@ import { createBffRuntime, type BffRuntime } from "@/lib/server/bff/runtime";
 
 type FetchLike = (input: URL, init: RequestInit) => Promise<Response>;
 
+function assertDistinctKeyMaterial(options: BffServerRuntimeOptions): void {
+  const materials: Uint8Array[] = [options.lookupKey, options.csrfKey];
+  for (const ring of [
+    options.credentialProtection?.keys,
+    options.oauthTransactionProtection?.keys,
+  ]) {
+    if (ring instanceof Map) {
+      for (const key of ring.values()) {
+        if (key instanceof Uint8Array) materials.push(key);
+      }
+    }
+  }
+
+  const fingerprints = new Set<string>();
+  for (const material of materials) {
+    if (!(material instanceof Uint8Array) || material.byteLength < 32) {
+      throw new Error("BFF server runtime key material is invalid");
+    }
+    const fingerprint = Buffer.from(material).toString("base64");
+    if (fingerprints.has(fingerprint)) {
+      throw new Error("BFF server runtime key material must be independent");
+    }
+    fingerprints.add(fingerprint);
+  }
+}
+
 export type BffServerRuntimeOptions = {
   coreBaseUrl: string;
   callbackUris: Record<BffOAuthProvider, string>;
@@ -57,6 +83,8 @@ export function createBffServerRuntime(options: BffServerRuntimeOptions): {
   ) {
     throw new Error("BFF server runtime dependencies are incomplete");
   }
+
+  assertDistinctKeyMaterial(options);
 
   const sessionStore = createBffCoreSessionClient({
     baseUrl: options.coreBaseUrl,
