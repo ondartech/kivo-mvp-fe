@@ -127,6 +127,9 @@ export async function resolveBffSession(
   dependencies: BffSessionDependencies,
 ): Promise<BffSessionRecord | null> {
   if (!handle || handle.length > 128) return null;
+  if (!(dependencies.lookupKey instanceof Uint8Array) || dependencies.lookupKey.byteLength < 32) {
+    throw new Error("BFF session lookup key is unavailable or invalid");
+  }
 
   let digest: string;
   try {
