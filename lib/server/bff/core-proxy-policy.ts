@@ -1,0 +1,146 @@
+import openApi from "@/generated/openapi.json";
+
+export type CoreProxyMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+
+type OpenApiOperation = {
+  security?: Array<Record<string, unknown>>;
+  requestBody?: {
+    required?: boolean;
+    content?: Record<string, unknown>;
+  };
+};
+
+type CoreRoutePolicy = {
+  method: CoreProxyMethod;
+  template: string;
+  segments: string[];
+  bodyRequired: boolean;
+  contentTypes: ReadonlySet<string>;
+};
+
+const METHODS = new Set<CoreProxyMethod>(["GET", "POST", "PUT", "PATCH", "DELETE"]);
+const EXCLUDED_PREFIXES = [
+  "/api/v1/auth/",
+  "/api/v1/bff/",
+  "/control/",
+];
+const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
+
+function hasExactBearerSecurity(operation: OpenApiOperation): boolean {
+  const security = operation.security ?? [];
+  return (
+    security.length === 1 &&
+    Object.keys(security[0]).length === 1 &&
+    Object.prototype.hasOwnProperty.call(security[0], "BearerAuth")
+  );
+}
+
+function excludedPath(path: string): boolean {
+  return (
+    !path.startsWith("/api/v1/") ||
+    EXCLUDED_PREFIXES.some((prefix) => path.startsWith(prefix))
+  );
+}
+
+function buildPolicies(): CoreRoutePolicy[] {
+  const paths = (openApi as { paths?: Record<string, Record<string, OpenApiOperation>> }).paths ?? {};
+  const policies: CoreRoutePolicy[] = [];
+
+  for (const [template, operations] of Object.entries(paths)) {
+    if (excludedPath(template)) continue;
+    const segments = template.split("/").filter(Boolean);
+    if (!segments.length) continue;
+
+    for (const [methodValue, operation] of Object.entries(operations)) {
+      const method = methodValue.toUpperCase() as CoreProxyMethod;
+      if (!METHODS.has(method) || !hasExactBearerSecurity(operation)) continue;
+
+      const contentTypes = new Set(
+        Object.keys(operation.requestBody?.content ?? {}).map((value) =>
+          value.toLowerCase(),
+        ),
+      );
+      policies.push({
+        method,
+        template,
+        segments,
+        bodyRequired: operation.requestBody?.required === true,
+        contentTypes,
+      });
+    }
+  }
+
+  return policies;
+}
+
+const POLICIES = buildPolicies();
+
+function validParameterSegment(value: string): boolean {
+  return (
+    value.length > 0 &&
+    value.length <= 512 &&
+    value !== "." &&
+    value !== ".." &&
+    !value.includes("/") &&
+    !value.includes("\\") &&
+    !value.includes("%") &&
+    !CONTROL_CHARACTERS.test(value)
+  );
+}
+
+function matchesTemplate(policy: CoreRoutePolicy, pathSegments: readonly string[]): boolean {
+  if (policy.segments.length !== pathSegments.length) return false;
+
+  return policy.segments.every((templateSegment, index) => {
+    const value = pathSegments[index];
+    if (!validParameterSegment(value)) return false;
+    if (templateSegment.startsWith("{") && templateSegment.endsWith("}")) {
+      return true;
+    }
+    return templateSegment === value;
+  });
+}
+
+export type CoreProxyOperation = {
+  method: CoreProxyMethod;
+  corePath: string;
+  bodyRequired: boolean;
+  contentTypes: ReadonlySet<string>;
+};
+
+/**
+ * Only OpenAPI operations explicitly protected by the single BearerAuth scheme
+ * are eligible. Authentication, Control Plane and internal BFF routes are
+ * excluded even if a future spec accidentally marks them with BearerAuth.
+ */
+export function resolveCoreProxyOperation(
+  methodValue: string,
+  pathSegments: readonly string[],
+): CoreProxyOperation | null {
+  const method = methodValue.toUpperCase() as CoreProxyMethod;
+  if (!METHODS.has(method) || !Array.isArray(pathSegments) || !pathSegments.length) {
+    return null;
+  }
+
+  const policy = POLICIES.find(
+    (candidate) => candidate.method === method && matchesTemplate(candidate, pathSegments),
+  );
+  if (!policy) return null;
+
+  return {
+    method,
+    corePath: "/api/v1/" + pathSegments.map((segment) => encodeURIComponent(segment)).join("/"),
+    bodyRequired: policy.bodyRequired,
+    contentTypes: policy.contentTypes,
+  };
+}
+
+export function coreProxyPolicySummary(): {
+  operationCount: number;
+  excludedPrefixes: readonly string[];
+} {
+  return {
+    operationCount: POLICIES.length,
+    excludedPrefixes: EXCLUDED_PREFIXES,
+  };
+}
