@@ -218,6 +218,9 @@ function validateAuthorizationUrl(
   const responseTypes = url.searchParams.getAll("response_type");
   const nonces = url.searchParams.getAll("nonce");
   const clientIds = url.searchParams.getAll("client_id");
+  const scopes = url.searchParams.getAll("scope");
+  const responseModes = url.searchParams.getAll("response_mode");
+  const scopeValues = scopes.length === 1 ? scopes[0].split(/\\s+/).filter(Boolean).sort() : [];
   if (
     url.protocol !== "https:" ||
     url.port ||
@@ -240,7 +243,11 @@ function validateAuthorizationUrl(
     nonces.length !== 1 ||
     !nonces[0] ||
     clientIds.length !== 1 ||
-    !clientIds[0]
+    !clientIds[0] ||
+    scopes.length !== 1 ||
+    scopeValues.join(" ") !== "email openid profile" ||
+    responseModes.length > 1 ||
+    (responseModes.length === 1 && responseModes[0] !== "query")
   ) {
     throw new BffOAuthFlowError();
   }
