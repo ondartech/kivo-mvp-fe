@@ -84,6 +84,7 @@ const POLICIES = buildPolicies();
 
 function validParameterSegment(value: string): boolean {
   return (
+    typeof value === "string" &&
     value.length > 0 &&
     value.length <= 512 &&
     value !== "." &&
@@ -125,7 +126,12 @@ export function resolveCoreProxyOperation(
   pathSegments: readonly string[],
 ): CoreProxyOperation | null {
   const method = methodValue.toUpperCase() as CoreProxyMethod;
-  if (!METHODS.has(method) || !Array.isArray(pathSegments) || !pathSegments.length) {
+  if (
+    !METHODS.has(method) ||
+    !Array.isArray(pathSegments) ||
+    !pathSegments.length ||
+    pathSegments.length > 32
+  ) {
     return null;
   }
 
@@ -134,9 +140,16 @@ export function resolveCoreProxyOperation(
   );
   if (!policy) return null;
 
+  let encodedSegments: string[];
+  try {
+    encodedSegments = pathSegments.map((segment) => encodeURIComponent(segment));
+  } catch {
+    return null;
+  }
+
   return {
     method,
-    corePath: "/api/v1/" + pathSegments.map((segment) => encodeURIComponent(segment)).join("/"),
+    corePath: "/api/v1/" + encodedSegments.join("/"),
     bodyRequired: policy.bodyRequired,
     contentTypes: policy.contentTypes,
   };
