@@ -263,7 +263,16 @@ async function readBoundedRequestBody(
   maxBytes: number,
 ): Promise<Buffer | null> {
   if (!request.body) return null;
-  validateDeclaredLength(request, maxBytes);
+  try {
+    validateDeclaredLength(request, maxBytes);
+  } catch (error) {
+    try {
+      await request.body.cancel();
+    } catch {
+      // Preserve the request-size/format failure.
+    }
+    throw error;
+  }
 
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
