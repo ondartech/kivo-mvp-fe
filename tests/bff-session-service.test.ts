@@ -144,6 +144,31 @@ describe("BFF session lifecycle service", () => {
     expect(created.absoluteExpiresAt).toBe("2026-12-26T10:00:00.000Z");
   });
 
+  it("accepts a structurally identical envelope returned as a deserialized store value", async () => {
+    const { store } = makeStore();
+    const { protector } = makeProtector();
+    const deserializingStore = {
+      ...store,
+      create: vi.fn(async (input: CreateBffSession) => {
+        const record = await store.create(input);
+        return {
+          ...record,
+          credentialEnvelope: JSON.parse(JSON.stringify(record.credentialEnvelope)) as BffCredentialEnvelope,
+        };
+      }),
+    } satisfies BffSessionStore;
+
+    await expect(
+      createBffSession(
+        { credentialPayload: PAYLOAD },
+        dependencies(deserializingStore, protector),
+      ),
+    ).resolves.toMatchObject({
+      sessionId: expect.any(String),
+      handle: expect.any(String),
+    });
+  });
+
   it("caps BFF expiry at an earlier Core expiry and delegates idle timestamps to the store", async () => {
     const { store } = makeStore();
     const { protector } = makeProtector();
