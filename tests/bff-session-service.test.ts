@@ -427,6 +427,7 @@ describe("BFF session lifecycle service", () => {
       ),
     ).rejects.toMatchObject({
       name: "BffCredentialReplacementOutcomeAmbiguousError",
+      failureStage: "credential_protection",
       sessionInvalidationConfirmed: true,
     });
 
@@ -457,6 +458,7 @@ describe("BFF session lifecycle service", () => {
       ),
     ).rejects.toMatchObject({
       name: "BffCredentialReplacementOutcomeAmbiguousError",
+      failureStage: "store_commit",
       sessionInvalidationConfirmed: true,
     });
 
@@ -466,6 +468,43 @@ describe("BFF session lifecycle service", () => {
     );
     expect(getSaved()?.revokedAt).toBe(NOW.toISOString());
     await expect(resolveBffSession(created.handle, deps)).resolves.toBeNull();
+  });
+
+  it("does not expose storage-provider exception details on ambiguous replacement errors", async () => {
+    const { store } = makeStore();
+    const { protector } = makeProtector();
+    const deps = dependencies(store, protector);
+    const created = await createBffSession({ credentialPayload: PAYLOAD }, deps);
+    const failingStore = {
+      ...store,
+      replaceCredentials: vi.fn(async () => {
+        throw new Error("postgres password=secret internal connection string");
+      }),
+      revoke: vi.fn(async () => {
+        throw new Error("vault-key=secret provider diagnostic");
+      }),
+    } satisfies BffSessionStore;
+
+    let captured: unknown;
+    try {
+      await replaceBffCredentialPayload(
+        created.handle,
+        Buffer.from('{"refresh_token":"rotated"}'),
+        dependencies(failingStore, protector),
+      );
+    } catch (error) {
+      captured = error;
+    }
+
+    expect(captured).toBeInstanceOf(Error);
+    expect(captured).toMatchObject({
+      name: "BffCredentialReplacementOutcomeAmbiguousError",
+      failureStage: "store_commit",
+      sessionInvalidationConfirmed: false,
+    });
+    expect(JSON.stringify(captured)).not.toContain("password=secret");
+    expect(JSON.stringify(captured)).not.toContain("vault-key=secret");
+    expect((captured as Error).message).not.toContain("postgres");
   });
 
   it("surfaces an ambiguous replacement when durable session invalidation cannot be confirmed", async () => {
@@ -491,8 +530,8 @@ describe("BFF session lifecycle service", () => {
       ),
     ).rejects.toMatchObject({
       name: "BffCredentialReplacementOutcomeAmbiguousError",
+      failureStage: "store_commit",
       sessionInvalidationConfirmed: false,
-      invalidationError: expect.objectContaining({ message: "revocation store unavailable" }),
     });
   });
 
