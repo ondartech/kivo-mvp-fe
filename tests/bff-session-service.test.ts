@@ -28,9 +28,6 @@ function makeStore() {
     create: vi.fn(async (input: CreateBffSession) => {
       saved = {
         ...input,
-        version: 1,
-        revokedAt: null,
-        revocationReason: null,
       };
     }),
     findActiveByDigest: vi.fn(async (digest: string) =>
