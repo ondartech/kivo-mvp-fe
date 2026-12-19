@@ -58,7 +58,7 @@ function dependencies(admissionStore: BffDispatchAdmissionStore) {
 }
 
 describe("BFF final dispatch admission", () => {
-  it("decrypts first and durably admits immediately before returning credentials", async () => {
+  it("decrypts, admits and invokes the dispatcher without an intervening asynchronous step", async () => {
     const state = dependencies({
       admitDispatch: vi.fn(async (input) => {
         state.order.push("admit");
@@ -115,7 +115,7 @@ describe("BFF final dispatch admission", () => {
       throw new Error("key-provider diagnostic secret");
     });
 
-    await expect(admitBffDispatch(handle, state.value)).rejects.toBeInstanceOf(
+    await expect(dispatchWithBffSession(handle, state.value, vi.fn())).rejects.toBeInstanceOf(
       BffCredentialReadError,
     );
     expect(state.value.admissionStore.admitDispatch).not.toHaveBeenCalled();
@@ -126,7 +126,7 @@ describe("BFF final dispatch admission", () => {
       admitDispatch: vi.fn(async (input) => input.expectedCredentialVersion === 6),
     });
 
-    await expect(admitBffDispatch(handle, state.value)).resolves.toBeNull();
+    await expect(dispatchWithBffSession(handle, state.value, vi.fn())).resolves.toBeNull();
     expect(state.value.admissionStore.admitDispatch).toHaveBeenCalledWith(
       expect.objectContaining({
         sessionId: record.sessionId,
