@@ -96,7 +96,7 @@ export function createBffSessionHandle(): string {
   return randomBytes(BFF_SESSION_HANDLE_BYTES).toString("base64url");
 }
 
-function isCanonicalSessionHandle(handle: string): boolean {
+export function isCanonicalBffSessionHandle(handle: string): boolean {
   if (!HANDLE_PATTERN.test(handle)) return false;
 
   try {
@@ -114,7 +114,7 @@ export function digestBffSessionHandle(
   handle: string,
   lookupKey: Uint8Array,
 ): string {
-  if (!isCanonicalSessionHandle(handle)) {
+  if (!isCanonicalBffSessionHandle(handle)) {
     throw new Error("Invalid BFF session handle");
   }
 
