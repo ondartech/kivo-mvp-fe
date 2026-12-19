@@ -155,6 +155,24 @@ describe("BFF Core OAuth HTTP client", () => {
     });
   });
 
+  it("rejects a response whose declared length exceeds the bound before reading its body", async () => {
+    const oversized = makeFetch(new Response("{}", {
+      status: 200,
+      headers: {
+        "Content-Type": "application/json",
+        "Content-Length": String(65 * 1024),
+      },
+    }));
+    const client = createBffOAuthCoreClient({
+      baseUrl: BASE_URL,
+      fetch: oversized.fetchMock,
+    });
+
+    await expect(client.start("google", REDIRECT)).rejects.toBeInstanceOf(
+      BffOAuthCoreClientError,
+    );
+  });
+
   it("fails closed on malformed or oversized Core responses", async () => {
     const malformed = makeFetch(new Response("not-json", { status: 200 }));
     const client = createBffOAuthCoreClient({ baseUrl: BASE_URL, fetch: malformed.fetchMock });
