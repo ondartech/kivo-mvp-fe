@@ -11,7 +11,6 @@ import {
   type BffSessionDependencies,
 } from "@/lib/server/bff/session-service";
 import {
-  BffSessionCookieIssuanceError,
   createBffSessionForResponse,
   resolveBffSessionFromRequest,
   revokeBffSessionFromRequest,
@@ -46,7 +45,7 @@ function makeDependencies(
         revokedAt: null,
         revocationReason: null,
       };
-      return saved;
+      return saved as BffSessionRecord;
     }),
     findActiveByDigest: vi.fn(async (digest) =>
       saved?.handleDigest === digest && saved.revokedAt === null ? saved : null,
@@ -173,13 +172,17 @@ describe("BFF session route composition boundary", () => {
 
   it("resolves the opaque cookie through the authoritative session service", async () => {
     const deps = makeDependencies();
-    const response = { cookies: { set: vi.fn() } };
+    const response = {
+      cookies: {
+        set: vi.fn((_name: string, _value: string, _options: unknown) => undefined),
+      },
+    };
     await createBffSessionForResponse(
       { credentialPayload: PAYLOAD },
       deps,
       response,
     );
-    const handle = response.cookies.set.mock.calls[0][1] as string;
+    const handle = response.cookies.set.mock.calls[0][1];
 
     const record = await resolveBffSessionFromRequest(
       requestWithHandle(handle),
@@ -199,16 +202,11 @@ describe("BFF session route composition boundary", () => {
       }),
     });
     const response = { cookies: { set: vi.fn(() => order.push("clear")) } };
-    await createBffSessionForResponse(
-      { credentialPayload: PAYLOAD },
-      deps,
-      { cookies: { set: vi.fn() } },
-    );
-    const handle = (deps.store.create as ReturnType<typeof vi.fn>).mock.results[0]
-      .value;
-    void handle;
-
-    const createdResponse = { cookies: { set: vi.fn() } };
+    const createdResponse = {
+      cookies: {
+        set: vi.fn((_name: string, _value: string, _options: unknown) => undefined),
+      },
+    };
     const created = await createBffSessionForResponse(
       { credentialPayload: PAYLOAD },
       deps,
