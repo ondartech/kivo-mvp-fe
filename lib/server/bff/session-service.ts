@@ -51,7 +51,7 @@ function validEnvelope(value: BffCredentialEnvelope): boolean {
     value.algorithm.length <= 64 &&
     typeof value.ciphertext === "string" &&
     value.ciphertext.length > 0 &&
-    value.ciphertext.length <= 131072
+    value.ciphertext.length <= 65536
   );
 }
 
