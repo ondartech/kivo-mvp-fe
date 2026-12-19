@@ -203,6 +203,17 @@ describe("BFF session lifecycle service", () => {
     ).resolves.toBe(false);
   });
 
+  it("surfaces invalid lookup-key configuration instead of disguising it as an unknown session", async () => {
+    const { store } = makeStore();
+    await expect(
+      resolveBffSession(
+        Buffer.alloc(32, 0x42).toString("base64url"),
+        { store, lookupKey: Buffer.alloc(31, 0x42), now: () => NOW },
+      ),
+    ).rejects.toThrow("lookup key is unavailable or invalid");
+    expect(store.findActiveByDigest).not.toHaveBeenCalled();
+  });
+
   it("fails closed when durable store operations fail", async () => {
     const store = {
       create: vi.fn(async () => {
