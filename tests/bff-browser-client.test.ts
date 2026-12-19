@@ -63,17 +63,25 @@ describe("BFF browser client", () => {
     expect(proxyInit?.cache).toBe("no-store");
   });
 
-  it("reuses the existing CSRF cookie without an extra bootstrap request", async () => {
+  it("revalidates an existing CSRF cookie with the server before state-changing requests", async () => {
     vi.stubGlobal("document", { cookie: `__Host-ondar_csrf=${TOKEN}` });
     vi.stubGlobal("window", { location: { origin: ORIGIN } });
-    const fetchMock = vi.fn(async () => new Response("ok", { status: 200 }));
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      return input.toString() === "/api/bff/csrf"
+        ? new Response(null, { status: 204 })
+        : new Response("ok", { status: 200 });
+    });
     vi.stubGlobal("fetch", fetchMock);
 
-    await fetchWithBff("/api/bff/core/organizations/org-1/memberships");
+    await fetchWithBff("/api/bff/core/organizations/org-1/customers", {
+      method: "POST",
+      body: JSON.stringify({ name: "Example" }),
+    });
 
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [, init] = fetchMock.mock.calls[0];
-    expect(new Headers(init?.headers).has("X-Ondar-CSRF")).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[0][0].toString()).toBe("/api/bff/csrf");
+    const [, init] = fetchMock.mock.calls[1];
+    expect(new Headers(init?.headers).get("X-Ondar-CSRF")).toBe(TOKEN);
   });
 
   it("refuses external URLs before reading or disclosing the CSRF token", async () => {
