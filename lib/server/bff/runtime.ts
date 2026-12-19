@@ -13,10 +13,7 @@ import {
   dispatchWithBffSession,
   type BffDispatchAdmissionReceipt,
 } from "@/lib/server/bff/dispatch-admission";
-import type {
-  CreateBffSessionInput,
-  BffSessionDependencies,
-} from "@/lib/server/bff/session-service";
+import type { CreateBffSessionInput } from "@/lib/server/bff/session-service";
 
 /**
  * Explicit per-runtime dependency bundle. Construct this at the server
@@ -63,7 +60,7 @@ export function createBffRuntime(
     throw new Error("BFF runtime dependencies are incomplete");
   }
 
-  return Object.freeze({
+  const runtime: BffRuntime = {
     createSession: (input, response) =>
       createBffSessionForResponse(input, dependencies, response),
     resolveSession: (request) =>
@@ -72,5 +69,6 @@ export function createBffRuntime(
       revokeBffSessionFromRequest(request, response, dependencies),
     dispatch: (handle, dispatch) =>
       dispatchWithBffSession(handle, dependencies, dispatch),
-  });
+  };
+  return Object.freeze(runtime);
 }
