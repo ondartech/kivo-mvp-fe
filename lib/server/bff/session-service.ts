@@ -235,6 +235,13 @@ export async function resolveBffSession(
   return record;
 }
 
+export class BffCredentialReadError extends Error {
+  constructor() {
+    super("BFF credentials are temporarily unavailable");
+    this.name = "BffCredentialReadError";
+  }
+}
+
 export async function readBffCredentialPayload(
   handle: string | null | undefined,
   dependencies: BffSessionDependencies,
@@ -242,14 +249,19 @@ export async function readBffCredentialPayload(
   const record = await resolveBffSession(handle, dependencies);
   if (!record) return null;
 
-  const plaintext = await getProtector(dependencies).open(
-    record.credentialEnvelope,
-    protectionContext(record.sessionId),
-  );
-  if (!(plaintext instanceof Uint8Array) || plaintext.byteLength === 0) {
-    throw new Error("Credential protector returned an invalid plaintext payload");
+  try {
+    const plaintext = await getProtector(dependencies).open(
+      record.credentialEnvelope,
+      protectionContext(record.sessionId),
+    );
+    if (!(plaintext instanceof Uint8Array) || plaintext.byteLength === 0) {
+      throw new Error("Invalid credential plaintext");
+    }
+    return plaintext;
+  } catch {
+    // Provider/key/authentication diagnostics must not escape through route errors.
+    throw new BffCredentialReadError();
   }
-  return plaintext;
 }
 
 /**
