@@ -1,3 +1,5 @@
+import "server-only";
+
 import { randomUUID } from "node:crypto";
 
 import { BFF_SESSION_COOKIE_NAME } from "@/lib/server/bff/session-contract";
