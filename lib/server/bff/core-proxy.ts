@@ -43,6 +43,11 @@ const MAX_QUERY_CREDENTIAL_NAMES = new Set([
   "id_token",
   "authorization",
   "code_verifier",
+  "client_secret",
+  "api_key",
+  "api-key",
+  "password",
+  "token",
 ]);
 const RESPONSE_HEADERS = [
   "content-type",
