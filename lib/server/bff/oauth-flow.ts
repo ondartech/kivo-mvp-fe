@@ -197,6 +197,7 @@ function validateAuthorizationUrl(
   value: string,
   expectedState: string,
   codeVerifier: string,
+  redirectUri: string,
 ): string {
   let url: URL;
   try {
@@ -213,6 +214,10 @@ function validateAuthorizationUrl(
   const states = url.searchParams.getAll("state");
   const challenges = url.searchParams.getAll("code_challenge");
   const challengeMethods = url.searchParams.getAll("code_challenge_method");
+  const redirectUris = url.searchParams.getAll("redirect_uri");
+  const responseTypes = url.searchParams.getAll("response_type");
+  const nonces = url.searchParams.getAll("nonce");
+  const clientIds = url.searchParams.getAll("client_id");
   if (
     url.protocol !== "https:" ||
     url.port ||
@@ -228,7 +233,14 @@ function validateAuthorizationUrl(
     challenges[0] !== expectedChallenge ||
     challengeMethods.length !== 1 ||
     challengeMethods[0] !== "S256" ||
-    url.searchParams.get("response_type") !== "code"
+    redirectUris.length !== 1 ||
+    redirectUris[0] !== redirectUri ||
+    responseTypes.length !== 1 ||
+    responseTypes[0] !== "code" ||
+    nonces.length !== 1 ||
+    !nonces[0] ||
+    clientIds.length !== 1 ||
+    !clientIds[0]
   ) {
     throw new BffOAuthFlowError();
   }
@@ -351,6 +363,7 @@ export async function startBffOAuth(
     started.authorization_url,
     started.state,
     started.code_verifier,
+    callbackUri,
   );
 
   const issuedAt = nowSeconds(dependencies);
