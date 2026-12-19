@@ -34,6 +34,9 @@ function makeHarness() {
         return value === undefined ? undefined : { value };
       }),
     },
+    headers: {
+      get: vi.fn((name: string) => name.toLowerCase() === "origin" ? "https://app.getondar.com" : null),
+    },
   };
   const response = {
     cookies: {
@@ -86,7 +89,7 @@ describe("BFF server-side OAuth flow", () => {
   it("stores PKCE state in a short-lived host-only HttpOnly cookie, not the browser response", async () => {
     const h = makeHarness();
 
-    const result = await startBffOAuth("google", h.response, h.dependencies);
+    const result = await startBffOAuth("google", h.request, h.response, h.dependencies);
 
     expect(result).toEqual({
       authorizationUrl: `https://accounts.google.com/o/oauth2/v2/auth?state=${STATE}`,
@@ -122,7 +125,7 @@ describe("BFF server-side OAuth flow", () => {
     });
 
     await expect(
-      startBffOAuth("google", h.response, h.dependencies),
+      startBffOAuth("google", h.request, h.response, h.dependencies),
     ).rejects.toMatchObject({ name: "BffOAuthFlowError" });
     expect(h.response.cookies.set).not.toHaveBeenCalled();
   });
@@ -136,13 +139,13 @@ describe("BFF server-side OAuth flow", () => {
     });
 
     await expect(
-      startBffOAuth("google", h.response, h.dependencies),
+      startBffOAuth("google", h.request, h.response, h.dependencies),
     ).rejects.toMatchObject({ name: "BffOAuthFlowError" });
   });
 
   it("redeems the callback server-side and creates a BFF session without returning Core tokens", async () => {
     const h = makeHarness();
-    const started = await startBffOAuth("google", h.response, h.dependencies);
+    const started = await startBffOAuth("google", h.request, h.response, h.dependencies);
 
     const outcome = await completeBffOAuth(
       { provider: "google", code: "authorization-code", state: started.state },
@@ -178,7 +181,7 @@ describe("BFF server-side OAuth flow", () => {
 
   it("clears the OAuth transaction cookie before attempting one-time code redemption", async () => {
     const h = makeHarness();
-    await startBffOAuth("google", h.response, h.dependencies);
+    await startBffOAuth("google", h.request, h.response, h.dependencies);
 
     const setCountBeforeCallback = h.cookieWrites.length;
     vi.mocked(h.dependencies.core.exchange).mockImplementation(async () => {
@@ -200,7 +203,7 @@ describe("BFF server-side OAuth flow", () => {
 
   it("rejects a transaction whose provider or state does not match the callback", async () => {
     const h = makeHarness();
-    await startBffOAuth("google", h.response, h.dependencies);
+    await startBffOAuth("google", h.request, h.response, h.dependencies);
     const outcome = await completeBffOAuth(
       { provider: "microsoft", code: "code", state: STATE },
       h.request,
@@ -214,7 +217,7 @@ describe("BFF server-side OAuth flow", () => {
 
   it("rejects expired OAuth transactions without calling Core exchange", async () => {
     const h = makeHarness();
-    await startBffOAuth("google", h.response, h.dependencies);
+    await startBffOAuth("google", h.request, h.response, h.dependencies);
     h.dependencies.now = () => NOW + (BFF_OAUTH_TRANSACTION_TTL_SECONDS + 1) * 1000;
 
     const outcome = await completeBffOAuth(
@@ -230,7 +233,7 @@ describe("BFF server-side OAuth flow", () => {
 
   it("does not disclose provider errors or echo provider-supplied error text", async () => {
     const h = makeHarness();
-    await startBffOAuth("google", h.response, h.dependencies);
+    await startBffOAuth("google", h.request, h.response, h.dependencies);
 
     const outcome = await completeBffOAuth(
       {
@@ -250,7 +253,7 @@ describe("BFF server-side OAuth flow", () => {
 
   it("maps account-link-required to a bounded outcome without leaking Core details", async () => {
     const h = makeHarness();
-    await startBffOAuth("google", h.response, h.dependencies);
+    await startBffOAuth("google", h.request, h.response, h.dependencies);
     vi.mocked(h.dependencies.core.exchange).mockRejectedValue(
       Object.assign(new Error("database connection string"), { code: "ACCOUNT_LINK_REQUIRED" }),
     );
@@ -271,7 +274,7 @@ describe("BFF server-side OAuth flow", () => {
 
   it("revokes the Core session if BFF session persistence fails after token issuance", async () => {
     const h = makeHarness();
-    await startBffOAuth("google", h.response, h.dependencies);
+    await startBffOAuth("google", h.request, h.response, h.dependencies);
     vi.mocked(h.dependencies.sessions.createSession).mockRejectedValue(
       new Error("database secret diagnostic"),
     );
@@ -293,7 +296,7 @@ describe("BFF server-side OAuth flow", () => {
 
   it("does not attempt Core session cleanup when no BFF session has been attempted", async () => {
     const h = makeHarness();
-    await startBffOAuth("google", h.response, h.dependencies);
+    await startBffOAuth("google", h.request, h.response, h.dependencies);
     vi.mocked(h.dependencies.core.exchange).mockRejectedValue(new Error("exchange failed"));
 
     const outcome = await completeBffOAuth(
@@ -313,7 +316,7 @@ describe("BFF server-side OAuth flow", () => {
       ...h.login,
       memberships: [],
     });
-    await startBffOAuth("google", h.response, h.dependencies);
+    await startBffOAuth("google", h.request, h.response, h.dependencies);
 
     const outcome = await completeBffOAuth(
       { provider: "google", code: "code", state: STATE },
@@ -333,7 +336,7 @@ describe("BFF server-side OAuth flow", () => {
     ).rejects.toMatchObject({ name: "BffOAuthFlowError" });
 
     await expect(
-      startBffOAuth("google", h.response, {
+      startBffOAuth("google", h.request, h.response, {
         ...h.dependencies,
         callbackUris: { google: "https://user:pass@app.getondar.com/callback", microsoft: "https://app.getondar.com/api/auth/callback/microsoft" },
       }),
@@ -348,7 +351,7 @@ describe("BFF server-side OAuth flow", () => {
       ...h.login,
       refresh_token: "short",
     });
-    await startBffOAuth("google", h.response, h.dependencies);
+    await startBffOAuth("google", h.request, h.response, h.dependencies);
 
     const outcome = await completeBffOAuth(
       { provider: "google", code: "code", state: STATE },
@@ -363,4 +366,16 @@ describe("BFF server-side OAuth flow", () => {
       refreshToken: "short",
     });
     expect(h.dependencies.sessions.createSession).not.toHaveBeenCalled();
+  });
+
+
+  it("rejects cross-origin OAuth initiation before creating a provider transaction", async () => {
+    const h = makeHarness();
+    h.request.headers.get = vi.fn(() => "https://attacker.example");
+
+    await expect(
+      startBffOAuth("google", h.request, h.response, h.dependencies),
+    ).rejects.toMatchObject({ name: "BffOAuthFlowError" });
+    expect(h.dependencies.core.start).not.toHaveBeenCalled();
+    expect(h.response.cookies.set).not.toHaveBeenCalled();
   });
