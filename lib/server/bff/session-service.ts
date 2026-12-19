@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
 
 import {
+  BFF_CREDENTIAL_PROTECTION_PURPOSE,
   BFF_SESSION_ABSOLUTE_TTL_SECONDS,
   createBffSessionHandle,
   digestBffSessionHandle,
   type BffCredentialEnvelope,
+  type BffCredentialProtector,
   type BffSessionRecord,
   type BffSessionStore,
 } from "@/lib/server/bff/session-contract";
@@ -17,14 +19,15 @@ export type BffSessionRevocationReason =
 
 export type BffSessionDependencies = {
   store: BffSessionStore;
+  protector: BffCredentialProtector;
   lookupKey: Uint8Array;
   now?: () => Date;
   idleTtlSeconds?: number;
 };
 
 export type CreateBffSessionInput = {
-  credentialEnvelope: BffCredentialEnvelope;
-  /** Optional earlier Core absolute expiry; it can never extend the BFF bound. */
+  /** Serialized Core credential payload; it is sealed before store insertion. */
+  credentialPayload: Uint8Array;
   coreAbsoluteExpiresAt?: string;
 };
 
@@ -60,18 +63,44 @@ function getNow(dependencies: BffSessionDependencies): Date {
   return value;
 }
 
+function getIdleTtl(dependencies: BffSessionDependencies): number {
+  const ttl = dependencies.idleTtlSeconds ?? BFF_SESSION_ABSOLUTE_TTL_SECONDS;
+  if (!Number.isInteger(ttl) || ttl < 1 || ttl > BFF_SESSION_ABSOLUTE_TTL_SECONDS) {
+    throw new Error("BFF idle lifetime is outside the approved bound");
+  }
+  return ttl;
+}
+
+function getProtector(dependencies: BffSessionDependencies): BffCredentialProtector {
+  const protector = dependencies.protector;
+  if (
+    !protector ||
+    typeof protector.seal !== "function" ||
+    typeof protector.open !== "function"
+  ) {
+    throw new Error("BFF credential protector is unavailable");
+  }
+  return protector;
+}
+
+function protectionContext(sessionId: string) {
+  return {
+    sessionId,
+    purpose: BFF_CREDENTIAL_PROTECTION_PURPOSE,
+  } as const;
+}
+
 export async function createBffSession(
   input: CreateBffSessionInput,
   dependencies: BffSessionDependencies,
 ): Promise<CreatedBffSession> {
-  if (!validEnvelope(input.credentialEnvelope)) {
-    throw new Error("Invalid encrypted BFF credential envelope");
+  if (!(input.credentialPayload instanceof Uint8Array) || input.credentialPayload.byteLength === 0) {
+    throw new Error("BFF credential payload must be non-empty bytes");
   }
 
   const now = getNow(dependencies);
   const nowMs = now.getTime();
-  const absoluteBoundMs =
-    nowMs + BFF_SESSION_ABSOLUTE_TTL_SECONDS * 1000;
+  const absoluteBoundMs = nowMs + BFF_SESSION_ABSOLUTE_TTL_SECONDS * 1000;
   const requestedCoreExpiry = input.coreAbsoluteExpiresAt
     ? Date.parse(input.coreAbsoluteExpiresAt)
     : absoluteBoundMs;
@@ -84,43 +113,48 @@ export async function createBffSession(
     throw new Error("Core session expiry is outside the BFF session bound");
   }
 
-  const idleTtlSeconds =
-    dependencies.idleTtlSeconds ?? BFF_SESSION_ABSOLUTE_TTL_SECONDS;
-  if (
-    !Number.isInteger(idleTtlSeconds) ||
-    idleTtlSeconds < 1 ||
-    idleTtlSeconds > BFF_SESSION_ABSOLUTE_TTL_SECONDS
-  ) {
-    throw new Error("BFF idle lifetime is outside the approved bound");
+  const idleTtlSeconds = getIdleTtl(dependencies);
+  const sessionId = randomUUID();
+  const handle = createBffSessionHandle();
+  const handleDigest = digestBffSessionHandle(handle, dependencies.lookupKey);
+  const credentialEnvelope = await getProtector(dependencies).seal(
+    input.credentialPayload,
+    protectionContext(sessionId),
+  );
+
+  if (!validEnvelope(credentialEnvelope)) {
+    throw new Error("Credential protector returned an invalid envelope");
   }
 
-  const absoluteExpiresAt = new Date(requestedCoreExpiry).toISOString();
-  const idleExpiresAt = new Date(
-    Math.min(nowMs + idleTtlSeconds * 1000, requestedCoreExpiry),
-  ).toISOString();
-  const handle = createBffSessionHandle();
-  const sessionId = randomUUID();
-  const handleDigest = digestBffSessionHandle(handle, dependencies.lookupKey);
-
-  await dependencies.store.create({
+  // The store owns creation/idle timestamps and validates expiry against DB time.
+  const record = await dependencies.store.create({
     sessionId,
     handleDigest,
-    credentialEnvelope: input.credentialEnvelope,
-    createdAt: now.toISOString(),
-    lastActivityAt: now.toISOString(),
-    idleExpiresAt,
-    absoluteExpiresAt,
-    version: 1,
-    revokedAt: null,
-    revocationReason: null,
+    credentialEnvelope,
+    absoluteExpiresAt: new Date(requestedCoreExpiry).toISOString(),
+    idleTtlSeconds,
   });
 
-  return { sessionId, handle, absoluteExpiresAt, idleExpiresAt };
+  if (
+    record.sessionId !== sessionId ||
+    record.handleDigest !== handleDigest ||
+    record.version !== 1 ||
+    record.revokedAt !== null
+  ) {
+    throw new Error("BFF session store returned an invalid created record");
+  }
+
+  return {
+    sessionId,
+    handle,
+    absoluteExpiresAt: record.absoluteExpiresAt,
+    idleExpiresAt: record.idleExpiresAt,
+  };
 }
 
 /**
- * Resolve the opaque cookie handle. Store lookup must enforce expiry and
- * revocation against authoritative shared state; this check is defense in depth.
+ * Resolve only through authoritative shared-store state. The store query must
+ * enforce expiry/revocation using DB time; this layer validates the snapshot.
  */
 export async function resolveBffSession(
   handle: string | null | undefined,
@@ -146,23 +180,40 @@ export async function resolveBffSession(
     record.sessionId.length === 0 ||
     !Number.isSafeInteger(record.version) ||
     record.version < 1 ||
-    record.revokedAt !== null
-  ) return null;
+    record.revokedAt !== null ||
+    !validEnvelope(record.credentialEnvelope)
+  ) {
+    return null;
+  }
 
-  const nowMs = getNow(dependencies).getTime();
   const idleExpiry = Date.parse(record.idleExpiresAt);
   const absoluteExpiry = Date.parse(record.absoluteExpiresAt);
   if (
     !Number.isFinite(idleExpiry) ||
     !Number.isFinite(absoluteExpiry) ||
-    idleExpiry <= nowMs ||
-    absoluteExpiry <= nowMs ||
     idleExpiry > absoluteExpiry
   ) {
     return null;
   }
 
   return record;
+}
+
+export async function readBffCredentialPayload(
+  handle: string | null | undefined,
+  dependencies: BffSessionDependencies,
+): Promise<Uint8Array | null> {
+  const record = await resolveBffSession(handle, dependencies);
+  if (!record) return null;
+
+  const plaintext = await getProtector(dependencies).open(
+    record.credentialEnvelope,
+    protectionContext(record.sessionId),
+  );
+  if (!(plaintext instanceof Uint8Array) || plaintext.byteLength === 0) {
+    throw new Error("Credential protector returned an invalid plaintext payload");
+  }
+  return plaintext;
 }
 
 export async function touchBffSession(
@@ -172,30 +223,10 @@ export async function touchBffSession(
   const record = await resolveBffSession(handle, dependencies);
   if (!record) return false;
 
-  const now = getNow(dependencies);
-  const absoluteExpiry = Date.parse(record.absoluteExpiresAt);
-  const idleTtlSeconds =
-    dependencies.idleTtlSeconds ?? BFF_SESSION_ABSOLUTE_TTL_SECONDS;
-  if (
-    !Number.isInteger(idleTtlSeconds) ||
-    idleTtlSeconds < 1 ||
-    idleTtlSeconds > BFF_SESSION_ABSOLUTE_TTL_SECONDS
-  ) {
-    throw new Error("BFF idle lifetime is outside the approved bound");
-  }
-
-  const idleExpiresAt = new Date(
-    Math.min(
-      now.getTime() + idleTtlSeconds * 1000,
-      absoluteExpiry,
-    ),
-  ).toISOString();
-
   return dependencies.store.touch(
     record.sessionId,
     record.version,
-    now.toISOString(),
-    idleExpiresAt,
+    getIdleTtl(dependencies),
   );
 }
 
@@ -207,9 +238,5 @@ export async function revokeBffSession(
   const record = await resolveBffSession(handle, dependencies);
   if (!record) return false;
 
-  return dependencies.store.revoke(
-    record.sessionId,
-    reason,
-    getNow(dependencies).toISOString(),
-  );
+  return dependencies.store.revoke(record.sessionId, reason);
 }
