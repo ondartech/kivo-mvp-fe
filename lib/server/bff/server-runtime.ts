@@ -31,6 +31,7 @@ export type BffServerRuntimeOptions = {
   };
   fetch?: FetchLike;
   timeoutMs?: number;
+  maxProxyRequestBytes?: number;
   now?: () => Date;
 };
 
@@ -91,6 +92,7 @@ export function createBffServerRuntime(options: BffServerRuntimeOptions): {
     csrfKey: options.csrfKey,
     fetch: options.fetch,
     timeoutMs: options.timeoutMs,
+    maxRequestBytes: options.maxProxyRequestBytes,
     now: options.now ? () => options.now!().getTime() : undefined,
   });
 
