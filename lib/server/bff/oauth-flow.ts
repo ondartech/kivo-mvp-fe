@@ -379,7 +379,7 @@ export async function completeBffOAuth(
       throw new BffOAuthFlowError();
     }
 
-    const credentialPayload = serializeCredentialPayload(login, Date.now());
+    const credentialPayload = serializeCredentialPayload(login, now * 1000);
     try {
       await dependencies.sessions.createSession({ credentialPayload }, response);
     } catch {
