@@ -250,7 +250,7 @@ function validateQuery(url: URL): boolean {
 function validateDeclaredLength(request: Request, maxBytes: number): void {
   const raw = request.headers.get("content-length");
   if (raw === null) return;
-  if (!/^\\d+$/.test(raw)) throw new RequestBodyInvalidError();
+  if (!/^\d+$/.test(raw)) throw new RequestBodyInvalidError();
   const value = Number(raw);
   if (!Number.isSafeInteger(value) || value < 0) {
     throw new RequestBodyInvalidError();
