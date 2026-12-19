@@ -38,7 +38,7 @@ function parseCookies(header: string | null): Map<string, string | undefined> {
 function createCookieAdapters(request: Request): {
   request: BffOAuthCookieRequest;
   response: BffOAuthCookieResponse;
-  commit: (status: number, location: URL) => Response;
+  commit: (status: number, location?: URL) => Response;
 } {
   const cookieValues = parseCookies(request.headers.get("cookie"));
   const headers = new Headers();
@@ -68,7 +68,7 @@ function createCookieAdapters(request: Request): {
     response: responseAdapter,
     commit: (status, location) => {
       const outputHeaders = new Headers(headers);
-      outputHeaders.set("Location", location.toString());
+      if (location) outputHeaders.set("Location", location.toString());
       outputHeaders.set("Referrer-Policy", "no-referrer");
       outputHeaders.set("X-Content-Type-Options", "nosniff");
       for (const write of writes) {
@@ -96,10 +96,26 @@ function callbackLocation(callbackUri: string, path: string): URL {
   return new URL(path, base.origin);
 }
 
-function loginErrorLocation(callbackUri: string, code: string): URL {
-  const location = callbackLocation(callbackUri, "/login");
-  location.searchParams.set("error", code);
-  return location;
+function loginErrorLocation(callbackUri: string, code: string): URL | null {
+  try {
+    const location = callbackLocation(callbackUri, "/login");
+    location.searchParams.set("error", code);
+    return location;
+  } catch {
+    return null;
+  }
+}
+
+function unavailableResponse(): Response {
+  return new Response(null, {
+    status: 503,
+    headers: {
+      "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+      "Pragma": "no-cache",
+      "Expires": "0",
+      "Referrer-Policy": "no-referrer",
+    },
+  });
 }
 
 /**
@@ -136,7 +152,7 @@ export function createBffOAuthRouteHandlers(dependencies: BffOAuthDependencies) 
           dependencies.callbackUris[providerValue],
           "OAUTH_FAILED",
         );
-        return adapters.commit(303, location);
+        return location ? adapters.commit(303, location) : unavailableResponse();
       }
     },
 
@@ -155,10 +171,11 @@ export function createBffOAuthRouteHandlers(dependencies: BffOAuthDependencies) 
       try {
         callback = new URL(request.url);
       } catch {
-        return adapters.commit(
-          303,
-          loginErrorLocation(dependencies.callbackUris[providerValue], "OAUTH_FAILED"),
+        const location = loginErrorLocation(
+          dependencies.callbackUris[providerValue],
+          "OAUTH_FAILED",
         );
+        return location ? adapters.commit(303, location) : unavailableResponse();
       }
 
       let expectedCallback: URL | null = null;
@@ -194,10 +211,15 @@ export function createBffOAuthRouteHandlers(dependencies: BffOAuthDependencies) 
         adapters.response,
         dependencies,
       );
-      const location = outcome.status === "authenticated"
-        ? callbackLocation(dependencies.callbackUris[providerValue], outcome.redirectTo)
-        : loginErrorLocation(dependencies.callbackUris[providerValue], outcome.errorCode);
-      return adapters.commit(303, location);
+      let location: URL | null = null;
+      try {
+        location = outcome.status === "authenticated"
+          ? callbackLocation(dependencies.callbackUris[providerValue], outcome.redirectTo)
+          : loginErrorLocation(dependencies.callbackUris[providerValue], outcome.errorCode);
+      } catch {
+        location = null;
+      }
+      return location ? adapters.commit(303, location) : unavailableResponse();
     },
   });
 }
