@@ -2,24 +2,21 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { BffSessionStore, BffCredentialProtector } from "@/lib/server/bff/session-contract";
 import { createBffRuntime } from "@/lib/server/bff/runtime";
-import type { BffDispatchAdmissionStore } from "@/lib/server/bff/dispatch-admission";
 
 function validDependencies() {
-  const store: BffSessionStore = {
+  const store: BffSessionStore & { admitDispatch: ReturnType<typeof vi.fn> } = {
     create: vi.fn(),
     findActiveByDigest: vi.fn(),
     replaceCredentials: vi.fn(),
     touch: vi.fn(),
     revoke: vi.fn(),
+    admitDispatch: vi.fn(),
   };
   const protector: BffCredentialProtector = {
     seal: vi.fn(),
     open: vi.fn(),
   };
-  const admissionStore: BffDispatchAdmissionStore = {
-    admitDispatch: vi.fn(),
-  };
-  return { store, protector, admissionStore, lookupKey: Buffer.alloc(32, 0x5a) };
+  return { store, protector, lookupKey: Buffer.alloc(32, 0x5a) };
 }
 
 describe("BFF runtime composition", () => {
@@ -52,6 +49,6 @@ describe("BFF runtime composition", () => {
 
     expect(runtime).toBeDefined();
     expect(dependencies.store.create).not.toHaveBeenCalled();
-    expect(dependencies.admissionStore.admitDispatch).not.toHaveBeenCalled();
+    expect(dependencies.store.admitDispatch).not.toHaveBeenCalled();
   });
 });
