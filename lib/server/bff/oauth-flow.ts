@@ -199,6 +199,9 @@ function validateAuthorizationUrl(
   codeVerifier: string,
   redirectUri: string,
 ): string {
+  if (typeof value !== "string" || value.length > 8192) {
+    throw new BffOAuthFlowError();
+  }
   let url: URL;
   try {
     url = new URL(value);
@@ -241,9 +244,10 @@ function validateAuthorizationUrl(
     responseTypes.length !== 1 ||
     responseTypes[0] !== "code" ||
     nonces.length !== 1 ||
-    !nonces[0] ||
+    !/^[A-Za-z0-9_-]{32,128}$/.test(nonces[0] ?? "") ||
     clientIds.length !== 1 ||
     !clientIds[0] ||
+    clientIds[0].length > 512 ||
     scopes.length !== 1 ||
     scopeValues.join(" ") !== "email openid profile" ||
     responseModes.length > 1 ||
