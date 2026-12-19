@@ -223,7 +223,7 @@ function validateAuthorizationUrl(
   const clientIds = url.searchParams.getAll("client_id");
   const scopes = url.searchParams.getAll("scope");
   const responseModes = url.searchParams.getAll("response_mode");
-  const scopeValues = scopes.length === 1 ? scopes[0].split(/\\s+/).filter(Boolean).sort() : [];
+  const scopeValues = scopes.length === 1 ? scopes[0].split(/\s+/).filter(Boolean).sort() : [];
   if (
     url.protocol !== "https:" ||
     url.port ||
