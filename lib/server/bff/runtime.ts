@@ -68,7 +68,7 @@ export function createBffRuntime(
     !dependencies.protector ||
     !(dependencies.lookupKey instanceof Uint8Array) ||
     dependencies.lookupKey.byteLength < 32 ||
-    !dependencies.admissionStore
+    typeof dependencies.store.admitDispatch !== "function"
   ) {
     throw new Error("BFF runtime dependencies are incomplete");
   }
