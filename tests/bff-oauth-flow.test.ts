@@ -396,4 +396,18 @@ describe("BFF server-side OAuth flow", () => {
     ).rejects.toMatchObject({ name: "BffOAuthFlowError" });
   });
 
+
+  it("rejects provider authorization requests with broader or altered OIDC scopes", async () => {
+    const h = makeHarness();
+    vi.mocked(h.dependencies.core.start).mockResolvedValue({
+      authorization_url: `https://accounts.google.com/o/oauth2/v2/auth?response_type=code&client_id=client&scope=openid%20email%20profile%20drive&redirect_uri=https%3A%2F%2Fapp.getondar.com%2Fapi%2Fauth%2Fcallback%2Fgoogle&nonce=nonce-value&state=${STATE}&code_challenge=${createHash("sha256").update(VERIFIER).digest("base64url")}&code_challenge_method=S256`,
+      state: STATE,
+      code_verifier: VERIFIER,
+    });
+
+    await expect(
+      startBffOAuth("google", h.request, h.response, h.dependencies),
+    ).rejects.toMatchObject({ name: "BffOAuthFlowError" });
+  });
+
 });
