@@ -195,7 +195,9 @@ describe("BFF session lifecycle service", () => {
     await expect(
       createBffSession({ credentialEnvelope: ENVELOPE }, dependencies(store)),
     ).rejects.toThrow("store unavailable");
-    await expect(resolveBffSession("A".repeat(42), dependencies(store))).rejects.toThrow(
+    await expect(
+      resolveBffSession(Buffer.alloc(32, 0x42).toString("base64url"), dependencies(store)),
+    ).rejects.toThrow(
       "store unavailable",
     );
   });
