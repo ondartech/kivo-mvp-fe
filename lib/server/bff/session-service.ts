@@ -303,9 +303,11 @@ export async function readBffCredentialPayload(
 }
 
 /**
- * Replace the encrypted Core credential pair using the record version observed
- * during lookup. The store must atomically reject stale writers and update the
- * envelope, activity timestamp, idle expiry and version as one operation.
+ * Replace the encrypted Core credential pair using the credential-generation
+ * version observed during lookup. Ordinary idle touches do not advance this
+ * version; only credential replacement advances it. The store atomically
+ * rejects stale credential writers and updates the envelope, activity timestamp,
+ * idle expiry and credential version as one operation.
  */
 export type BffCredentialReplacementFailureStage =
   | "credential_protection"
