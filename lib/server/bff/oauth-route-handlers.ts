@@ -1,0 +1,182 @@
+import {
+  BffOAuthFlowError,
+  completeBffOAuth,
+  startBffOAuth,
+  type BffOAuthDependencies,
+  type BffOAuthProvider,
+  type BffOAuthCookieRequest,
+  type BffOAuthCookieResponse,
+} from "@/lib/server/bff/oauth-flow";
+
+type CookieOptions = {
+  httpOnly: true;
+  secure: true;
+  sameSite: "lax";
+  path: "/";
+  maxAge: number;
+};
+
+type CookieWrite = { name: string; value: string; options: CookieOptions };
+
+function parseCookies(header: string | null): Map<string, string | undefined> {
+  const values = new Map<string, string | undefined>();
+  if (!header) return values;
+  for (const segment of header.split(";")) {
+    const separator = segment.indexOf("=");
+    if (separator <= 0) continue;
+    const name = segment.slice(0, separator).trim();
+    const value = segment.slice(separator + 1).trim();
+    if (!name) continue;
+    if (values.has(name)) {
+      values.set(name, undefined);
+    } else {
+      values.set(name, value);
+    }
+  }
+  return values;
+}
+
+function createCookieAdapters(request: Request): {
+  request: BffOAuthCookieRequest;
+  response: BffOAuthCookieResponse;
+  commit: (status: number, location: URL) => Response;
+} {
+  const cookieValues = parseCookies(request.headers.get("cookie"));
+  const headers = new Headers();
+  const writes: CookieWrite[] = [];
+
+  const requestAdapter: BffOAuthCookieRequest = {
+    cookies: {
+      get: (name) => {
+        const value = cookieValues.get(name);
+        return value === undefined ? undefined : { value };
+      },
+    },
+    headers: request.headers,
+  };
+
+  const responseAdapter: BffOAuthCookieResponse = {
+    headers,
+    cookies: {
+      set: (name, value, options) => {
+        writes.push({ name, value, options });
+      },
+    },
+  };
+
+  return {
+    request: requestAdapter,
+    response: responseAdapter,
+    commit: (status, location) => {
+      const outputHeaders = new Headers(headers);
+      outputHeaders.set("Location", location.toString());
+      outputHeaders.set("Referrer-Policy", "no-referrer");
+      outputHeaders.set("X-Content-Type-Options", "nosniff");
+      for (const write of writes) {
+        const parts = [
+          `${write.name}=${write.value}`,
+          `Path=${write.options.path}`,
+          `Max-Age=${write.options.maxAge}`,
+          "SameSite=Lax",
+        ];
+        if (write.options.httpOnly) parts.push("HttpOnly");
+        if (write.options.secure) parts.push("Secure");
+        outputHeaders.append("Set-Cookie", parts.join("; "));
+      }
+      return new Response(null, { status, headers: outputHeaders });
+    },
+  };
+}
+
+function validProvider(value: string): value is BffOAuthProvider {
+  return value === "google" || value === "microsoft";
+}
+
+function callbackLocation(callbackUri: string, path: string): URL {
+  const base = new URL(callbackUri);
+  return new URL(path, base.origin);
+}
+
+function loginErrorLocation(callbackUri: string, code: string): URL {
+  const location = callbackLocation(callbackUri, "/login");
+  location.searchParams.set("error", code);
+  return location;
+}
+
+/**
+ * Request/Response adapter for Next.js route handlers. It deliberately takes
+ * dependencies as arguments: no global registry, process-local session store,
+ * environment discovery or implicit runtime composition is introduced.
+ */
+export function createBffOAuthRouteHandlers(dependencies: BffOAuthDependencies) {
+  return Object.freeze({
+    async start(request: Request, providerValue: string): Promise<Response> {
+      if (!validProvider(providerValue)) {
+        return new Response(null, {
+          status: 404,
+          headers: {
+            "Cache-Control": "no-store",
+            "Referrer-Policy": "no-referrer",
+          },
+        });
+      }
+      const adapters = createCookieAdapters(request);
+      try {
+        const result = await startBffOAuth(
+          providerValue,
+          adapters.request,
+          adapters.response,
+          dependencies,
+        );
+        return adapters.commit(
+          302,
+          new URL(result.authorizationUrl),
+        );
+      } catch {
+        const location = loginErrorLocation(
+          dependencies.callbackUris[providerValue],
+          "OAUTH_FAILED",
+        );
+        return adapters.commit(303, location);
+      }
+    },
+
+    async callback(request: Request, providerValue: string): Promise<Response> {
+      if (!validProvider(providerValue)) {
+        return new Response(null, {
+          status: 404,
+          headers: {
+            "Cache-Control": "no-store",
+            "Referrer-Policy": "no-referrer",
+          },
+        });
+      }
+      const adapters = createCookieAdapters(request);
+      let callback: URL;
+      try {
+        callback = new URL(request.url);
+      } catch {
+        return adapters.commit(
+          303,
+          loginErrorLocation(dependencies.callbackUris[providerValue], "OAUTH_FAILED"),
+        );
+      }
+
+      const outcome = await completeBffOAuth(
+        {
+          provider: providerValue,
+          code: callback.searchParams.get("code"),
+          state: callback.searchParams.get("state"),
+          providerError: callback.searchParams.get("error"),
+        },
+        adapters.request,
+        adapters.response,
+        dependencies,
+      );
+      const location = outcome.status === "authenticated"
+        ? callbackLocation(dependencies.callbackUris[providerValue], outcome.redirectTo)
+        : loginErrorLocation(dependencies.callbackUris[providerValue], outcome.errorCode);
+      return adapters.commit(303, location);
+    },
+  });
+}
