@@ -315,7 +315,7 @@ export async function replaceBffCredentialPayload(
     if (!validEnvelope(credentialEnvelope)) {
       throw new Error("Credential protector returned an invalid envelope");
     }
-  } catch (error) {
+  } catch {
     // This operation follows a successful remote credential rotation. Even
     // though the BFF store was not mutated, the predecessor Core refresh token
     // may already be consumed, so the old server-side pair is no longer safe.
@@ -337,7 +337,7 @@ export async function replaceBffCredentialPayload(
       credentialEnvelope,
       idleTtlSeconds: getIdleTtl(dependencies),
     });
-  } catch (error) {
+  } catch {
     const invalidationConfirmed = await invalidateAfterCredentialReplacementFailure(
       record.sessionId,
       dependencies,
