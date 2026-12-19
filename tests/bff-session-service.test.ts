@@ -217,6 +217,24 @@ describe("BFF session lifecycle service", () => {
     expect(store.create).not.toHaveBeenCalled();
   });
 
+  it("does not return a browser handle when durable creation has an ambiguous outcome", async () => {
+    const { store } = makeStore();
+    const { protector } = makeProtector();
+    const failingStore = {
+      ...store,
+      create: vi.fn(async (_input: CreateBffSession) => {
+        throw new Error("commit outcome unknown");
+      }),
+    } satisfies BffSessionStore;
+
+    await expect(
+      createBffSession(
+        { credentialPayload: PAYLOAD },
+        dependencies(failingStore, protector),
+      ),
+    ).rejects.toThrow("commit outcome unknown");
+  });
+
   it("resolves only an active session through the keyed digest", async () => {
     const { store } = makeStore();
     const { protector } = makeProtector();
