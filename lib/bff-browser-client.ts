@@ -59,9 +59,25 @@ async function ensureBffCsrfToken(): Promise<string> {
  * echoed only for state-changing methods.
  */
 export async function fetchWithBff(
-  input: RequestInfo | URL,
+  input: string | URL,
   init: RequestInit = {},
 ): Promise<Response> {
+  let target: URL;
+  try {
+    target = new URL(input.toString(), window.location.origin);
+  } catch {
+    throw new BffBrowserRequestError();
+  }
+  if (
+    target.origin !== window.location.origin ||
+    !target.pathname.startsWith("/api/bff/core/") ||
+    target.username ||
+    target.password ||
+    target.hash
+  ) {
+    throw new BffBrowserRequestError();
+  }
+
   const method = (init.method ?? "GET").toUpperCase();
   const headers = new Headers(init.headers);
   const requestId = globalThis.crypto.randomUUID();
@@ -75,7 +91,7 @@ export async function fetchWithBff(
     headers.set("X-Ondar-CSRF", await ensureBffCsrfToken());
   }
 
-  return fetch(input, {
+  return fetch(target.toString(), {
     ...init,
     method,
     headers,
