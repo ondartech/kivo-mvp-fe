@@ -14,6 +14,8 @@ describe("BFF server runtime composition", () => {
         microsoft: "https://app.getondar.com/api/auth/callback/microsoft",
       },
       lookupKey: new Uint8Array(32).fill(3),
+      csrfKey: new Uint8Array(32).fill(4),
+      allowedOrigins: ["https://app.getondar.com"],
       workloadTokenProvider: {
         issueAccessToken: vi.fn(async () => "signed-workload-jwt"),
       },
@@ -29,10 +31,13 @@ describe("BFF server runtime composition", () => {
 
     expect(typeof runtime.sessions.createSession).toBe("function");
     expect(typeof runtime.sessions.resolveSession).toBe("function");
+    expect(typeof runtime.sessions.touchSession).toBe("function");
     expect(typeof runtime.sessions.revokeSession).toBe("function");
     expect(typeof runtime.sessions.dispatch).toBe("function");
     expect(typeof runtime.oauth.start).toBe("function");
     expect(typeof runtime.oauth.callback).toBe("function");
+    expect(typeof runtime.proxy.csrf).toBe("function");
+    expect(typeof runtime.proxy.handle).toBe("function");
   });
 
   it("rejects incomplete lookup-key configuration without a local fallback", () => {
