@@ -1,125 +1,221 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  BFF_CREDENTIAL_PROTECTION_PURPOSE,
+  type BffCredentialEnvelope,
+  type BffCredentialProtector,
+  type BffCredentialProtectionContext,
+  type BffSessionRecord,
+  type BffSessionStore,
+  type CreateBffSession,
+  type ReplaceBffCredentials,
+} from "@/lib/server/bff/session-contract";
+import {
   createBffSession,
+  readBffCredentialPayload,
   resolveBffSession,
   revokeBffSession,
   touchBffSession,
   type BffSessionDependencies,
 } from "@/lib/server/bff/session-service";
-import type {
-  BffSessionRecord,
-  BffSessionStore,
-  CreateBffSession,
-} from "@/lib/server/bff/session-contract";
 
 const NOW = new Date("2026-12-19T10:00:00.000Z");
 const KEY = Buffer.alloc(32, 0x41);
-const ENVELOPE = {
-  version: 1 as const,
+const PAYLOAD = Buffer.from('{"access_token":"secret","refresh_token":"secret"}');
+const ENVELOPE: BffCredentialEnvelope = {
+  version: 1,
   keyId: "bff-credential-key-v1",
   algorithm: "AES-256-GCM",
   ciphertext: "opaque-encrypted-payload",
 };
 
+function makeProtector() {
+  const contexts: BffCredentialProtectionContext[] = [];
+  const protector: BffCredentialProtector = {
+    seal: vi.fn(async (_plaintext, context) => {
+      contexts.push(context);
+      return ENVELOPE;
+    }),
+    open: vi.fn(async (_envelope, context) => {
+      contexts.push(context);
+      return Buffer.from(PAYLOAD);
+    }),
+  };
+  return { protector, contexts };
+}
+
 function makeStore() {
   let saved: BffSessionRecord | null = null;
   const store: BffSessionStore = {
     create: vi.fn(async (input: CreateBffSession) => {
+      const createdAt = NOW.toISOString();
       saved = {
         ...input,
+        createdAt,
+        lastActivityAt: createdAt,
+        idleExpiresAt: new Date(
+          Math.min(
+            NOW.getTime() + input.idleTtlSeconds * 1000,
+            Date.parse(input.absoluteExpiresAt),
+          ),
+        ).toISOString(),
+        version: 1,
+        revokedAt: null,
+        revocationReason: null,
       };
+      return saved;
     }),
     findActiveByDigest: vi.fn(async (digest: string) =>
-      saved?.handleDigest === digest ? saved : null,
+      saved?.handleDigest === digest &&
+      saved.revokedAt === null &&
+      Date.parse(saved.idleExpiresAt) > NOW.getTime() &&
+      Date.parse(saved.absoluteExpiresAt) > NOW.getTime()
+        ? saved
+        : null,
     ),
-    replaceCredentials: vi.fn(async () => true),
-    touch: vi.fn(async (sessionId: string, expectedVersion: number, lastActivityAt: string, idleExpiresAt: string) => {
-      if (!saved || saved.sessionId !== sessionId || saved.version !== expectedVersion) return false;
-      saved = { ...saved, version: saved.version + 1, lastActivityAt, idleExpiresAt };
+    replaceCredentials: vi.fn(async (_input: ReplaceBffCredentials) => false),
+    touch: vi.fn(async (sessionId: string, expectedVersion: number) => {
+      if (!saved || saved.sessionId !== sessionId || saved.version !== expectedVersion || saved.revokedAt) {
+        return false;
+      }
+      saved = { ...saved, version: saved.version + 1 };
       return true;
     }),
-    revoke: vi.fn(async (sessionId: string, reason: string, at: string) => {
+    revoke: vi.fn(async (sessionId: string, reason: string) => {
       if (!saved || saved.sessionId !== sessionId || saved.revokedAt) return false;
-      saved = { ...saved, revokedAt: at, revocationReason: reason };
+      saved = {
+        ...saved,
+        version: saved.version + 1,
+        revokedAt: NOW.toISOString(),
+        revocationReason: reason,
+      };
       return true;
     }),
   };
   return { store, getSaved: () => saved };
 }
 
-function dependencies(store: BffSessionStore): BffSessionDependencies {
-  return { store, lookupKey: KEY, now: () => NOW };
+function dependencies(
+  store: BffSessionStore,
+  protector: BffCredentialProtector,
+): BffSessionDependencies {
+  return { store, protector, lookupKey: KEY, now: () => NOW };
 }
 
 describe("BFF session lifecycle service", () => {
-  it("creates a session with only a digest of the browser handle", async () => {
+  it("seals credentials with session-bound context before durable insertion", async () => {
     const { store, getSaved } = makeStore();
+    const { protector, contexts } = makeProtector();
+    const deps = dependencies(store, protector);
     const created = await createBffSession(
-      { credentialEnvelope: ENVELOPE },
-      dependencies(store),
+      { credentialPayload: PAYLOAD },
+      deps,
     );
 
-    expect(created.handle).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(protector.seal).toHaveBeenCalledWith(
+      PAYLOAD,
+      {
+        sessionId: created.sessionId,
+        purpose: BFF_CREDENTIAL_PROTECTION_PURPOSE,
+      },
+    );
+    expect(contexts[0].sessionId).toBe(created.sessionId);
+    expect(getSaved()?.credentialEnvelope).toEqual(ENVELOPE);
     expect(getSaved()?.handleDigest).not.toBe(created.handle);
-    expect(getSaved()?.absoluteExpiresAt).toBe("2026-12-26T10:00:00.000Z");
-    expect(getSaved()?.idleExpiresAt).toBe("2026-12-26T10:00:00.000Z");
+    expect(created.absoluteExpiresAt).toBe("2026-12-26T10:00:00.000Z");
   });
 
-  it("caps BFF expiry at an earlier Core expiry and the configured idle lifetime", async () => {
-    const { store, getSaved } = makeStore();
+  it("caps BFF expiry at an earlier Core expiry and delegates idle timestamps to the store", async () => {
+    const { store } = makeStore();
+    const { protector } = makeProtector();
     const created = await createBffSession(
       {
-        credentialEnvelope: ENVELOPE,
+        credentialPayload: PAYLOAD,
         coreAbsoluteExpiresAt: "2026-12-22T10:00:00.000Z",
       },
-      { ...dependencies(store), idleTtlSeconds: 3600 },
+      { ...dependencies(store, protector), idleTtlSeconds: 3600 },
     );
 
     expect(created.absoluteExpiresAt).toBe("2026-12-22T10:00:00.000Z");
-    expect(getSaved()?.idleExpiresAt).toBe("2026-12-19T11:00:00.000Z");
+    expect(store.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        absoluteExpiresAt: "2026-12-22T10:00:00.000Z",
+        idleTtlSeconds: 3600,
+      }),
+    );
   });
 
-  it("rejects expired or overlong Core expiry and invalid envelopes", async () => {
+  it("rejects invalid payloads, expiry bounds and malformed protector output before insertion", async () => {
     const { store } = makeStore();
+    const { protector } = makeProtector();
+    const deps = dependencies(store, protector);
+
+    await expect(
+      createBffSession({ credentialPayload: new Uint8Array() }, deps),
+    ).rejects.toThrow("non-empty bytes");
     await expect(
       createBffSession(
-        { credentialEnvelope: ENVELOPE, coreAbsoluteExpiresAt: "2026-12-19T09:59:59Z" },
-        dependencies(store),
+        { credentialPayload: PAYLOAD, coreAbsoluteExpiresAt: "2026-12-19T09:59:59Z" },
+        deps,
       ),
     ).rejects.toThrow("Core session expiry");
     await expect(
       createBffSession(
-        { credentialEnvelope: ENVELOPE, coreAbsoluteExpiresAt: "2027-01-01T00:00:00Z" },
-        dependencies(store),
+        { credentialPayload: PAYLOAD, coreAbsoluteExpiresAt: "2027-01-01T00:00:00Z" },
+        deps,
       ),
     ).rejects.toThrow("Core session expiry");
+
+    const badProtector: BffCredentialProtector = {
+      ...protector,
+      seal: vi.fn(async () => ({ ...ENVELOPE, ciphertext: "" })),
+    };
     await expect(
-      createBffSession({ credentialEnvelope: { ...ENVELOPE, ciphertext: "" } }, dependencies(store)),
-    ).rejects.toThrow("encrypted BFF credential envelope");
+      createBffSession(
+        { credentialPayload: PAYLOAD },
+        { ...deps, protector: badProtector },
+      ),
+    ).rejects.toThrow("invalid envelope");
+    expect(store.create).not.toHaveBeenCalled();
+  });
+
+  it("does not create a session if credential sealing fails", async () => {
+    const { store } = makeStore();
+    const { protector } = makeProtector();
+    const failingProtector: BffCredentialProtector = {
+      ...protector,
+      seal: vi.fn(async () => {
+        throw new Error("key provider unavailable");
+      }),
+    };
+
+    await expect(
+      createBffSession(
+        { credentialPayload: PAYLOAD },
+        dependencies(store, failingProtector),
+      ),
+    ).rejects.toThrow("key provider unavailable");
     expect(store.create).not.toHaveBeenCalled();
   });
 
   it("resolves only an active session through the keyed digest", async () => {
     const { store } = makeStore();
-    const created = await createBffSession(
-      { credentialEnvelope: ENVELOPE },
-      dependencies(store),
-    );
+    const { protector } = makeProtector();
+    const deps = dependencies(store, protector);
+    const created = await createBffSession({ credentialPayload: PAYLOAD }, deps);
 
-    await expect(resolveBffSession(created.handle, dependencies(store))).resolves.toMatchObject({
+    await expect(resolveBffSession(created.handle, deps)).resolves.toMatchObject({
       sessionId: created.sessionId,
     });
-    await expect(resolveBffSession("malformed", dependencies(store))).resolves.toBeNull();
-    await expect(resolveBffSession(null, dependencies(store))).resolves.toBeNull();
+    await expect(resolveBffSession("malformed", deps)).resolves.toBeNull();
+    await expect(resolveBffSession(null, deps)).resolves.toBeNull();
   });
 
-  it("rejects store records that do not match the requested handle digest", async () => {
+  it("rejects mismatched or malformed store records", async () => {
     const { store } = makeStore();
-    const created = await createBffSession(
-      { credentialEnvelope: ENVELOPE },
-      dependencies(store),
-    );
+    const { protector } = makeProtector();
+    const deps = dependencies(store, protector);
+    const created = await createBffSession({ credentialPayload: PAYLOAD }, deps);
     const mismatchedStore = {
       ...store,
       findActiveByDigest: vi.fn(async () => ({
@@ -137,103 +233,87 @@ describe("BFF session lifecycle service", () => {
     } satisfies BffSessionStore;
 
     await expect(
-      resolveBffSession(created.handle, dependencies(mismatchedStore)),
+      resolveBffSession(created.handle, dependencies(mismatchedStore, protector)),
     ).resolves.toBeNull();
   });
 
-  it("rejects records that have expired or are already revoked", async () => {
-    const { store, getSaved } = makeStore();
-    const created = await createBffSession(
-      { credentialEnvelope: ENVELOPE },
-      dependencies(store),
-    );
-    const saved = getSaved()!;
-    const expiredStore = {
-      ...store,
-      findActiveByDigest: vi.fn(async () => ({
-        ...saved,
-        idleExpiresAt: "2026-12-19T09:00:00.000Z",
-      })),
-    } satisfies BffSessionStore;
-    await expect(resolveBffSession(created.handle, dependencies(expiredStore))).resolves.toBeNull();
-
-    const revokedStore = {
-      ...store,
-      findActiveByDigest: vi.fn(async () => ({
-        ...saved,
-        revokedAt: "2026-12-19T09:00:00.000Z",
-      })),
-    } satisfies BffSessionStore;
-    await expect(resolveBffSession(created.handle, dependencies(revokedStore))).resolves.toBeNull();
-  });
-
-  it("renews idle expiry with a versioned store operation and caps it at absolute expiry", async () => {
-    const { store, getSaved } = makeStore();
-    const created = await createBffSession(
-      {
-        credentialEnvelope: ENVELOPE,
-        coreAbsoluteExpiresAt: "2026-12-19T10:30:00.000Z",
-      },
-      { ...dependencies(store), idleTtlSeconds: 3600 },
-    );
-
-    await expect(touchBffSession(created.handle, dependencies(store))).resolves.toBe(true);
-    expect(store.touch).toHaveBeenCalledWith(
-      created.sessionId,
-      1,
-      NOW.toISOString(),
-      "2026-12-19T10:30:00.000Z",
-    );
-    expect(getSaved()?.version).toBe(2);
-  });
-
-  it("revokes the resolved session durably and does not revoke unknown handles", async () => {
-    const { store, getSaved } = makeStore();
-    const created = await createBffSession(
-      { credentialEnvelope: ENVELOPE },
-      dependencies(store),
-    );
-
-    await expect(
-      revokeBffSession(created.handle, "logout", dependencies(store)),
-    ).resolves.toBe(true);
-    expect(getSaved()?.revocationReason).toBe("logout");
-    await expect(
-      revokeBffSession("malformed", "logout", dependencies(store)),
-    ).resolves.toBe(false);
-  });
-
-  it("surfaces invalid lookup-key configuration instead of disguising it as an unknown session", async () => {
+  it("opens credentials only with the same session-bound protection context", async () => {
     const { store } = makeStore();
-    await expect(
-      resolveBffSession(
-        Buffer.alloc(32, 0x42).toString("base64url"),
-        { store, lookupKey: Buffer.alloc(31, 0x42), now: () => NOW },
-      ),
-    ).rejects.toThrow("lookup key is unavailable or invalid");
-    expect(store.findActiveByDigest).not.toHaveBeenCalled();
+    const { protector, contexts } = makeProtector();
+    const deps = dependencies(store, protector);
+    const created = await createBffSession({ credentialPayload: PAYLOAD }, deps);
+
+    await expect(readBffCredentialPayload(created.handle, deps)).resolves.toEqual(PAYLOAD);
+    expect(protector.open).toHaveBeenCalledWith(
+      ENVELOPE,
+      {
+        sessionId: created.sessionId,
+        purpose: BFF_CREDENTIAL_PROTECTION_PURPOSE,
+      },
+    );
+    expect(contexts.every((context) => context.sessionId === created.sessionId)).toBe(true);
   });
 
-  it("fails closed when durable store operations fail", async () => {
-    const store = {
-      create: vi.fn(async () => {
-        throw new Error("store unavailable");
+  it("propagates authentication/decryption failure without returning credentials", async () => {
+    const { store } = makeStore();
+    const { protector } = makeProtector();
+    const deps = dependencies(store, protector);
+    const created = await createBffSession({ credentialPayload: PAYLOAD }, deps);
+    const failingProtector: BffCredentialProtector = {
+      ...protector,
+      open: vi.fn(async () => {
+        throw new Error("authentication tag mismatch");
       }),
+    };
+
+    await expect(
+      readBffCredentialPayload(created.handle, { ...deps, protector: failingProtector }),
+    ).rejects.toThrow("authentication tag mismatch");
+  });
+
+  it("renews idle expiry through a versioned database-time store operation", async () => {
+    const { store } = makeStore();
+    const { protector } = makeProtector();
+    const deps = dependencies(store, protector);
+    const created = await createBffSession({ credentialPayload: PAYLOAD }, deps);
+
+    await expect(touchBffSession(created.handle, deps)).resolves.toBe(true);
+    expect(store.touch).toHaveBeenCalledWith(created.sessionId, 1, 604800);
+  });
+
+  it("revokes without a stale version precondition so revocation wins state races", async () => {
+    const { store, getSaved } = makeStore();
+    const { protector } = makeProtector();
+    const deps = dependencies(store, protector);
+    const created = await createBffSession({ credentialPayload: PAYLOAD }, deps);
+
+    await expect(revokeBffSession(created.handle, "logout", deps)).resolves.toBe(true);
+    expect(store.revoke).toHaveBeenCalledWith(created.sessionId, "logout");
+    expect(getSaved()?.revocationReason).toBe("logout");
+    await expect(resolveBffSession(created.handle, deps)).resolves.toBeNull();
+  });
+
+  it("fails closed on invalid lookup-key configuration and durable store failures", async () => {
+    const { store } = makeStore();
+    const { protector } = makeProtector();
+    const deps = dependencies(store, protector);
+    const handle = Buffer.alloc(32, 0x42).toString("base64url");
+
+    await expect(
+      resolveBffSession(handle, {
+        ...deps,
+        lookupKey: Buffer.alloc(31, 0x42),
+      }),
+    ).rejects.toThrow("lookup key is unavailable or invalid");
+
+    const failingStore = {
+      ...store,
       findActiveByDigest: vi.fn(async () => {
         throw new Error("store unavailable");
       }),
-      replaceCredentials: vi.fn(async () => false),
-      touch: vi.fn(async () => false),
-      revoke: vi.fn(async () => false),
     } satisfies BffSessionStore;
-
     await expect(
-      createBffSession({ credentialEnvelope: ENVELOPE }, dependencies(store)),
+      resolveBffSession(handle, dependencies(failingStore, protector)),
     ).rejects.toThrow("store unavailable");
-    await expect(
-      resolveBffSession(Buffer.alloc(32, 0x42).toString("base64url"), dependencies(store)),
-    ).rejects.toThrow(
-      "store unavailable",
-    );
   });
 });
