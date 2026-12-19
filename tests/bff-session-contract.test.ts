@@ -6,6 +6,7 @@ import {
   BFF_SESSION_HANDLE_BYTES,
   bffSessionCookieClearOptions,
   bffSessionCookieOptions,
+  bffSessionCookieMaxAge,
   createBffSessionHandle,
   digestBffSessionHandle,
 } from "@/lib/server/bff/session-contract";
@@ -59,6 +60,15 @@ describe("BFF server-side session contract", () => {
       maxAge: BFF_SESSION_ABSOLUTE_TTL_SECONDS,
     });
     expect("domain" in options).toBe(false);
+  });
+
+  it("derives cookie max-age from the earlier absolute session expiry", () => {
+    expect(
+      bffSessionCookieMaxAge("2026-12-19T10:30:00.000Z", Date.parse("2026-12-19T10:00:00.000Z")),
+    ).toBe(1800);
+    expect(() =>
+      bffSessionCookieMaxAge("2026-12-19T09:00:00.000Z", Date.parse("2026-12-19T10:00:00.000Z")),
+    ).toThrow("outside the approved bound");
   });
 
   it("does not permit a cookie lifetime beyond the seven-day absolute bound", () => {
