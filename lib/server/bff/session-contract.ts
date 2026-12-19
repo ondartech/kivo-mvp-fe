@@ -114,12 +114,12 @@ export function digestBffSessionHandle(
   handle: string,
   lookupKey: Uint8Array,
 ): string {
-  if (!isCanonicalBffSessionHandle(handle)) {
-    throw new Error("Invalid BFF session handle");
+  if (!(lookupKey instanceof Uint8Array) || lookupKey.byteLength < 32) {
+    throw new Error("BFF session lookup key must contain at least 256 bits");
   }
 
-  if (lookupKey.byteLength < 32) {
-    throw new Error("BFF session lookup key must contain at least 256 bits");
+  if (!isCanonicalBffSessionHandle(handle)) {
+    throw new Error("Invalid BFF session handle");
   }
 
   return createHmac("sha256", lookupKey).update(handle, "utf8").digest("hex");
