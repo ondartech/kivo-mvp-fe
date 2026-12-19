@@ -6,7 +6,7 @@ import {
   BffSessionStoreUnavailableError,
 } from "@/lib/server/bff/session-service";
 import {
-  admitBffDispatch,
+  dispatchWithBffSession,
   type BffDispatchAdmissionStore,
 } from "@/lib/server/bff/dispatch-admission";
 
@@ -69,13 +69,20 @@ describe("BFF final dispatch admission", () => {
       }),
     });
 
-    const result = await admitBffDispatch(handle, state.value);
-    expect(state.order).toEqual(["decrypt", "admit"]);
+    const result = await dispatchWithBffSession(handle, state.value, async ({ credentialPayload, admission }) => {
+      state.order.push("dispatch");
+      expect(credentialPayload).toBeInstanceOf(Uint8Array);
+      expect(admission.credentialVersion).toBe(7);
+      return "sent";
+    });
+    expect(state.order).toEqual(["decrypt", "admit", "dispatch"]);
     expect(result).toMatchObject({
-      sessionId: record.sessionId,
-      credentialVersion: 7,
-      credentialPayload: expect.any(Uint8Array),
-      dispatchId: expect.any(String),
+      admission: {
+        sessionId: record.sessionId,
+        credentialVersion: 7,
+        dispatchId: expect.any(String),
+      },
+      result: "sent",
     });
   });
 
@@ -84,7 +91,7 @@ describe("BFF final dispatch admission", () => {
       admitDispatch: vi.fn(async () => false),
     });
 
-    await expect(admitBffDispatch(handle, state.value)).resolves.toBeNull();
+    await expect(dispatchWithBffSession(handle, state.value, vi.fn())).resolves.toBeNull();
     expect(state.value.admissionStore.admitDispatch).toHaveBeenCalledOnce();
   });
 
@@ -95,7 +102,7 @@ describe("BFF final dispatch admission", () => {
       }),
     });
 
-    await expect(admitBffDispatch(handle, state.value)).rejects.toBeInstanceOf(
+    await expect(dispatchWithBffSession(handle, state.value, vi.fn())).rejects.toBeInstanceOf(
       BffSessionStoreUnavailableError,
     );
   });
