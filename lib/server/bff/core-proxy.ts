@@ -417,6 +417,7 @@ export function createBffCoreProxy(options: CoreProxyOptions): BffCoreProxy {
 
   const coreBaseUrl = validateCoreBaseUrl(options.coreBaseUrl);
   const allowedOrigins = validateOrigins(options.allowedOrigins);
+  const csrfKey = Buffer.from(options.csrfKey);
   const requestFetch = options.fetch ?? fetch;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const maxRequestBytes = options.maxRequestBytes ?? DEFAULT_MAX_REQUEST_BYTES;
@@ -471,7 +472,7 @@ export function createBffCoreProxy(options: CoreProxyOptions): BffCoreProxy {
           existing,
           existing,
           resolved.record.sessionId,
-          options.csrfKey,
+          csrfKey,
           now(),
         )
       ) {
@@ -480,7 +481,7 @@ export function createBffCoreProxy(options: CoreProxyOptions): BffCoreProxy {
 
       let token: string;
       try {
-        token = createBffCsrfToken(resolved.record.sessionId, options.csrfKey, now());
+        token = createBffCsrfToken(resolved.record.sessionId, csrfKey, now());
       } catch {
         return jsonError(
           503,
@@ -529,7 +530,7 @@ export function createBffCoreProxy(options: CoreProxyOptions): BffCoreProxy {
             resolved.cookies.raw(BFF_CSRF_COOKIE_NAME),
             csrfHeader,
             resolved.record.sessionId,
-            options.csrfKey,
+            csrfKey,
             now(),
           )
         ) {
