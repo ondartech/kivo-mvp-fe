@@ -162,12 +162,28 @@ export function createBffOAuthRouteHandlers(dependencies: BffOAuthDependencies) 
         );
       }
 
+      const expectedCallback = new URL(dependencies.callbackUris[providerValue]);
+      const states = callback.searchParams.getAll("state");
+      const codes = callback.searchParams.getAll("code");
+      const errors = callback.searchParams.getAll("error");
+      const callbackBindingValid =
+        callback.origin === expectedCallback.origin &&
+        callback.pathname === expectedCallback.pathname &&
+        !callback.hash;
+      const queryBindingValid =
+        states.length === 1 &&
+        codes.length <= 1 &&
+        errors.length <= 1 &&
+        !(codes.length === 1 && errors.length === 1);
+
       const outcome = await completeBffOAuth(
         {
           provider: providerValue,
-          code: callback.searchParams.get("code"),
-          state: callback.searchParams.get("state"),
-          providerError: callback.searchParams.get("error"),
+          code: callbackBindingValid && queryBindingValid ? codes[0] ?? null : null,
+          state: queryBindingValid ? states[0] ?? null : states[0] ?? null,
+          providerError: !callbackBindingValid || !queryBindingValid
+            ? "invalid_callback"
+            : errors[0] ?? null,
         },
         adapters.request,
         adapters.response,
