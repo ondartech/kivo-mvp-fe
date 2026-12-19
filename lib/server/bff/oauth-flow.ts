@@ -68,6 +68,9 @@ export interface BffOAuthCookieRequest {
   cookies: {
     get(name: string): { value: string } | undefined;
   };
+  headers?: {
+    get(name: string): string | null;
+  };
 }
 
 export interface BffOAuthCookieResponse extends BffRouteResponse {
@@ -284,12 +287,18 @@ function serializeCredentialPayload(
  */
 export async function startBffOAuth(
   providerValue: string,
+  request: BffOAuthCookieRequest,
   response: BffOAuthCookieResponse,
   dependencies: BffOAuthDependencies,
 ): Promise<BffOAuthStartOutcome> {
   setNoStore(response);
   validateProvider(providerValue);
-  const callbackUri = validateCallbackUri(dependencies.callbackUris[providerValue]).toString();
+  const callbackUrl = validateCallbackUri(dependencies.callbackUris[providerValue]);
+  const requestOrigin = request.headers?.get("origin");
+  if (!requestOrigin || requestOrigin !== callbackUrl.origin) {
+    throw new BffOAuthFlowError();
+  }
+  const callbackUri = callbackUrl.toString();
   let started: BffOAuthStartResult;
   try {
     started = await dependencies.core.start(providerValue, callbackUri);
@@ -297,6 +306,7 @@ export async function startBffOAuth(
     throw new BffOAuthFlowError();
   }
 
+  if (!started || typeof started !== "object") throw new BffOAuthFlowError();
   validateState(started.state);
   validateCodeVerifier(started.code_verifier);
   const authorizationUrl = validateAuthorizationUrl(providerValue, started.authorization_url);
