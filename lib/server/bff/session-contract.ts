@@ -102,8 +102,11 @@ export interface BffSessionStore {
 
   /**
    * Revoke atomically against current shared state using DB time, independent
-   * of stale caller versions. Revocation wins races with touch/credential CAS;
-   * durable visibility across replicas is required before success.
+   * of stale caller versions. Revocation wins races with touch/credential CAS.
+   * Return true when the session exists and is durably revoked, including an
+   * already-revoked record (idempotent confirmation); return false only when
+   * the session record cannot be found. Durable visibility across replicas is
+   * required before success.
    */
   revoke(sessionId: string, reason: string): Promise<boolean>;
 }
