@@ -1,0 +1,59 @@
+import { describe, expect, it, vi } from "vitest";
+
+import { createBffServerRuntime } from "@/lib/server/bff/server-runtime";
+
+const KEY_ID = "runtime-key-v1";
+const KEY = new Uint8Array(32).fill(5);
+
+describe("BFF server runtime composition", () => {
+  it("composes the durable Core session adapter, credential protector and OAuth handlers", () => {
+    const runtime = createBffServerRuntime({
+      coreBaseUrl: "https://api.getondar.com",
+      callbackUris: {
+        google: "https://app.getondar.com/api/auth/callback/google",
+        microsoft: "https://app.getondar.com/api/auth/callback/microsoft",
+      },
+      lookupKey: new Uint8Array(32).fill(3),
+      workloadTokenProvider: {
+        issueAccessToken: vi.fn(async () => "signed-workload-jwt"),
+      },
+      credentialProtection: {
+        activeKeyId: KEY_ID,
+        keys: new Map([[KEY_ID, KEY]]),
+      },
+      oauthTransactionProtection: {
+        activeKeyId: KEY_ID,
+        keys: new Map([[KEY_ID, KEY]]),
+      },
+    });
+
+    expect(typeof runtime.sessions.createSession).toBe("function");
+    expect(typeof runtime.sessions.resolveSession).toBe("function");
+    expect(typeof runtime.sessions.revokeSession).toBe("function");
+    expect(typeof runtime.sessions.dispatch).toBe("function");
+    expect(typeof runtime.oauth.start).toBe("function");
+    expect(typeof runtime.oauth.callback).toBe("function");
+  });
+
+  it("rejects incomplete lookup-key configuration without a local fallback", () => {
+    expect(() => createBffServerRuntime({
+      coreBaseUrl: "https://api.getondar.com",
+      callbackUris: {
+        google: "https://app.getondar.com/api/auth/callback/google",
+        microsoft: "https://app.getondar.com/api/auth/callback/microsoft",
+      },
+      lookupKey: new Uint8Array(16),
+      workloadTokenProvider: {
+        issueAccessToken: vi.fn(async () => "signed-workload-jwt"),
+      },
+      credentialProtection: {
+        activeKeyId: KEY_ID,
+        keys: new Map([[KEY_ID, KEY]]),
+      },
+      oauthTransactionProtection: {
+        activeKeyId: KEY_ID,
+        keys: new Map([[KEY_ID, KEY]]),
+      },
+    })).toThrow("BFF server runtime dependencies are incomplete");
+  });
+});
