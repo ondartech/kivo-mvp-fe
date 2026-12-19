@@ -285,6 +285,33 @@ describe("BFF session lifecycle service", () => {
     );
   });
 
+  it("revokes a session when create commits but its acknowledgement is lost", async () => {
+    const { store, getSaved } = makeStore();
+    const { protector } = makeProtector();
+    const ambiguousStore = {
+      ...store,
+      create: vi.fn(async (input: CreateBffSession) => {
+        await store.create(input);
+        throw new Error("commit acknowledgement lost");
+      }),
+    } satisfies BffSessionStore;
+
+    await expect(
+      createBffSession(
+        { credentialPayload: PAYLOAD },
+        dependencies(ambiguousStore, protector),
+      ),
+    ).rejects.toMatchObject({
+      name: "BffSessionCreationOutcomeAmbiguousError",
+      sessionInvalidationConfirmed: true,
+    });
+    expect(store.revoke).toHaveBeenCalledWith(
+      expect.any(String),
+      "security_response",
+    );
+    expect(getSaved()?.revokedAt).toBe(NOW.toISOString());
+  });
+
   it("revokes a persisted session when the store returns an inconsistent create record", async () => {
     const { store, getSaved } = makeStore();
     const { protector } = makeProtector();
