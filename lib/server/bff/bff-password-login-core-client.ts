@@ -22,6 +22,16 @@ function validLogin(value: unknown): value is BffOAuthLoginResult {
     typeof item.status === "string" && item.status.length > 0 && item.status.length <= 32);
 }
 
+function trustedCookieFromResponse(response: Response): string | null {
+  const raw = response.headers.get("set-cookie");
+  if (!raw || raw.length > 4096) return null;
+  const first = raw.split(";", 1)[0];
+  const separator = first.indexOf("=");
+  if (separator <= 0 || first.slice(0, separator).trim() !== "__Host-ondar-auth-res") return null;
+  const value = first.slice(separator + 1).trim();
+  return /^[A-Za-z0-9._~-]{32,2048}$/.test(value) ? value : null;
+}
+
 function errorPayload(value: unknown): { code?: string; message?: string } {
   if (!object(value)) return {};
   const root = object(value.detail) ? value.detail : object(value.error) ? value.error : value;
@@ -70,12 +80,13 @@ export function createBffPasswordLoginCoreClient(options: {
   }
 
   return Object.freeze({
-    async login(input: { email: string; password: string; loginProof: string | null }) {
+    async login(input: { email: string; password: string; loginProof: string | null; trustedLoginCookie: string | null }) {
       const headers = new Headers({
         Accept: "application/json",
         "Content-Type": "application/json",
       });
       if (input.loginProof) headers.set("X-Ondar-Login-Proof", input.loginProof);
+      if (input.trustedLoginCookie) headers.set("Cookie", `__Host-ondar-auth-res=${input.trustedLoginCookie}`);
       let response: Response;
       try {
         response = await requestFetch(new URL("/api/v1/auth/login", base), {
@@ -105,7 +116,7 @@ export function createBffPasswordLoginCoreClient(options: {
         };
       }
       if (!validLogin(payload)) throw new Error("Core login response invalid");
-      return { status: 200, result: payload };
+      return { status: 200, result: payload, trustedLoginCookie: trustedCookieFromResponse(response) };
     },
   });
 }
