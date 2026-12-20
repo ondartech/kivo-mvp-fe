@@ -5,7 +5,7 @@ export const dynamic = "force-dynamic";
 
 type RouteContext = { params: Promise<{ provider: string }> };
 
-export async function GET(request: Request, context: RouteContext): Promise<Response> {
+export async function POST(request: Request, context: RouteContext): Promise<Response> {
   try {
     const { provider } = await context.params;
     return await getBffRouteRuntime().oauth.start(request, provider);
