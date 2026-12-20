@@ -111,6 +111,17 @@ describe("Core BFF session HTTP client", () => {
     })).resolves.toBe(false);
 
     expect(issueAccessToken).toHaveBeenCalledWith("bff.session.credentials.replace");
+    const [, init] = fetchImpl.mock.calls[0];
+    expect(JSON.parse(String(init.body))).toEqual({
+      expected_version: 1,
+      refresh_attempt_id: ATTEMPT_ID,
+      credential_envelope: {
+        version: 1,
+        key_id: ENVELOPE.keyId,
+        algorithm: ENVELOPE.algorithm,
+        ciphertext: ENVELOPE.ciphertext,
+      },
+    });
   });
 
   it("claims a single refresh lease with the dedicated endpoint role", async () => {
