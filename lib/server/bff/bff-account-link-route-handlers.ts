@@ -90,6 +90,26 @@ function jsonError(status: number, code: string): Response {
 function transactionValid(value: unknown, provider: BffOAuthProvider, sessionId: string, version: number, now: number): value is LinkTransaction {
   if (!value || typeof value !== "object") return false;
   const item = value as Partial<LinkTransaction>;
+  const baseKeys = [
+    "bffSessionId", "codeVerifier", "credentialVersion", "expiresAt",
+    "issuedAt", "provider", "purpose", "redirectUri", "state", "version",
+  ];
+  const pendingKeys = [...baseKeys, "authorizationCode", "callbackReceivedAt"].sort();
+  const keys = Object.keys(value as Record<string, unknown>).sort();
+  const baseShape = keys.length === baseKeys.length &&
+    keys.every((key, index) => key === [...baseKeys].sort()[index]);
+  const pendingShape = provider === "google" &&
+    keys.length === pendingKeys.length &&
+    keys.every((key, index) => key === pendingKeys[index]);
+  if (!baseShape && !pendingShape) return false;
+  if (pendingShape && (
+    typeof item.authorizationCode !== "string" ||
+    item.authorizationCode.length < 1 ||
+    item.authorizationCode.length > 4096 ||
+    typeof item.callbackReceivedAt !== "number" ||
+    !Number.isSafeInteger(item.callbackReceivedAt) ||
+    item.callbackReceivedAt > now
+  )) return false;
   return item.version === 1 && item.purpose === "ACCOUNT_LINK" && item.provider === provider &&
     item.bffSessionId === sessionId && typeof item.credentialVersion === "number" &&
     Number.isSafeInteger(item.credentialVersion) && item.credentialVersion >= 1 && item.credentialVersion <= version &&
