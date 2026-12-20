@@ -1,0 +1,275 @@
+import {
+  BFF_CSRF_COOKIE_NAME,
+  verifyBffCsrfToken,
+} from "@/lib/server/bff/csrf-protection";
+import { parseBffCredentialPayload } from "@/lib/server/bff/credential-payload";
+import { BFF_OAUTH_TRANSACTION_TTL_SECONDS, BFF_OAUTH_COOKIE_PREFIX, type BffOAuthProvider, type BffOAuthTransaction, type BffOAuthTransactionProtector } from "@/lib/server/bff/oauth-flow";
+import { BFF_SESSION_COOKIE_NAME } from "@/lib/server/bff/session-contract";
+import type { BffRuntime } from "@/lib/server/bff/runtime";
+import type { BffAccountLinkCoreClient } from "@/lib/server/bff/bff-account-link-core-client";
+import type { BffRouteRequest, BffRouteResponse } from "@/lib/server/bff/session-route-boundary";
+
+const NO_STORE = "no-store, no-cache, must-revalidate, max-age=0";
+const MAX_COOKIE_HEADER = 16_384;
+const COOKIE_OPTIONS = { httpOnly: true as const, secure: true as const, sameSite: "lax" as const, path: "/" as const };
+type LinkTransaction = BffOAuthTransaction & {
+  purpose: "ACCOUNT_LINK";
+  bffSessionId: string;
+  credentialVersion: number;
+  authorizationCode?: string;
+  callbackReceivedAt?: number;
+};
+
+type CookieWrite = { name: string; value: string; options: typeof COOKIE_OPTIONS & { maxAge: number } };
+
+function parseCookies(header: string | null): Map<string, string | undefined> {
+  const values = new Map<string, string | undefined>();
+  if (!header || header.length > MAX_COOKIE_HEADER) return values;
+  for (const part of header.split(";")) {
+    const index = part.indexOf("=");
+    if (index <= 0) continue;
+    const name = part.slice(0, index).trim();
+    const value = part.slice(index + 1).trim();
+    if (values.has(name)) values.set(name, undefined);
+    else values.set(name, value.length <= 4096 ? value : undefined);
+  }
+  return values;
+}
+
+function adapters(request: Request) {
+  const values = parseCookies(request.headers.get("cookie"));
+  const writes: CookieWrite[] = [];
+  const routeRequest: BffRouteRequest = { cookies: { get: name => {
+    const value = values.get(name);
+    return value === undefined ? undefined : { value };
+  }}};
+  const routeResponse: BffRouteResponse = { cookies: { set: (name, value, options) => {
+    writes.push({ name, value, options });
+  }}};
+  const commit = (status: number, body?: unknown, location?: URL): Response => {
+    const headers = new Headers({
+      "Cache-Control": NO_STORE, "Pragma": "no-cache", "Expires": "0",
+      "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff",
+    });
+    if (location) headers.set("Location", location.toString());
+    if (body !== undefined) headers.set("Content-Type", "application/json; charset=utf-8");
+    for (const item of writes) headers.append("Set-Cookie", [
+      `${item.name}=${item.value}`, "Path=/", `Max-Age=${item.options.maxAge}`,
+      "SameSite=Lax", "Secure", "HttpOnly",
+    ].join("; "));
+    return new Response(body === undefined ? null : JSON.stringify(body), { status, headers });
+  };
+  return { routeRequest, routeResponse, cookie: (name: string) => values.get(name) ?? null, commit };
+}
+
+function safeProvider(value: string): value is BffOAuthProvider {
+  return value === "google" || value === "microsoft";
+}
+function stateValid(value: string): boolean { return /^[A-Za-z0-9._~-]{32,128}$/.test(value); }
+function verifierValid(value: string): boolean { return /^[A-Za-z0-9._~-]{43,128}$/.test(value); }
+function cookieName(state: string): string {
+  if (!stateValid(state)) throw new Error("invalid state");
+  return BFF_OAUTH_COOKIE_PREFIX + state;
+}
+function sameOrigin(request: Request, origins: ReadonlySet<string>): boolean {
+  const origin = request.headers.get("origin");
+  const site = request.headers.get("sec-fetch-site");
+  return origin !== null && origins.has(origin) && (site === null || site === "same-origin");
+}
+function callbackUrl(value: string): URL {
+  const url = new URL(value);
+  const local = url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname);
+  if ((url.protocol !== "https:" && !local) || url.username || url.password || url.search || url.hash) throw new Error("invalid callback");
+  return url;
+}
+function jsonError(status: number, code: string): Response {
+  return new Response(JSON.stringify({ detail: { code, message: "Account linking could not be completed.", details: {} } }), {
+    status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": NO_STORE, "Pragma": "no-cache", "Referrer-Policy": "no-referrer" },
+  });
+}
+function transactionValid(value: unknown, provider: BffOAuthProvider, sessionId: string, version: number, now: number): value is LinkTransaction {
+  if (!value || typeof value !== "object") return false;
+  const item = value as Partial<LinkTransaction>;
+  return item.version === 1 && item.purpose === "ACCOUNT_LINK" && item.provider === provider &&
+    item.bffSessionId === sessionId && item.credentialVersion === version &&
+    typeof item.state === "string" && stateValid(item.state) &&
+    typeof item.codeVerifier === "string" && verifierValid(item.codeVerifier) &&
+    typeof item.redirectUri === "string" && typeof item.issuedAt === "number" &&
+    Number.isSafeInteger(item.issuedAt) && typeof item.expiresAt === "number" &&
+    Number.isSafeInteger(item.expiresAt) && item.issuedAt <= now && item.expiresAt > now &&
+    item.expiresAt - item.issuedAt <= BFF_OAUTH_TRANSACTION_TTL_SECONDS;
+}
+
+export function createBffAccountLinkRouteHandlers(options: {
+  sessions: BffRuntime;
+  core: BffAccountLinkCoreClient;
+  transactionProtector: BffOAuthTransactionProtector;
+  callbackUris: Record<BffOAuthProvider, string>;
+  allowedOrigins: readonly string[];
+  csrfKey: Uint8Array;
+  now?: () => number;
+}) {
+  const origins = new Set(options.allowedOrigins);
+  const now = options.now ?? Date.now;
+  if (!options.sessions || !options.core || !options.transactionProtector ||
+      !(options.csrfKey instanceof Uint8Array) || options.csrfKey.byteLength < 32 ||
+      origins.size !== options.allowedOrigins.length || origins.size < 1) {
+    throw new Error("BFF account-link dependencies are incomplete");
+  }
+
+  async function current(request: Request, adapter: ReturnType<typeof adapters>, requireCsrf: boolean) {
+    const session = await options.sessions.resolveSession(adapter.routeRequest);
+    if (!session) return null;
+    if (requireCsrf && !verifyBffCsrfToken(
+      adapter.cookie(BFF_CSRF_COOKIE_NAME), request.headers.get("x-ondar-csrf"),
+      session.sessionId, options.csrfKey, now(),
+    )) return null;
+    const payload = await options.sessions.readCredentials(adapter.routeRequest);
+    if (!payload) return null;
+    try {
+      const credentials = parseBffCredentialPayload(payload);
+      if (!credentials || credentials.accessTokenExpiresAt <= now()) return null;
+      return { session, credentials };
+    } finally { payload.fill(0); }
+  }
+
+  async function start(request: Request, providerValue: string): Promise<Response> {
+    if (!safeProvider(providerValue)) return jsonError(404, "NOT_FOUND");
+    if (request.method !== "POST") return jsonError(405, "METHOD_NOT_ALLOWED");
+    if (request.body !== null) return jsonError(400, "INVALID_REQUEST");
+    if (!sameOrigin(request, origins)) return jsonError(403, "REQUEST_REJECTED");
+    const adapter = adapters(request);
+    try {
+      const active = await current(request, adapter, true);
+      if (!active) return jsonError(401, "SESSION_OR_CSRF_INVALID");
+      const redirectUri = callbackUrl(options.callbackUris[providerValue]).toString();
+      const started = providerValue === "google"
+        ? await options.core.startGoogleLink(redirectUri)
+        : await options.core.startMicrosoftLink(active.credentials.accessToken);
+      if (!stateValid(started.state) || !verifierValid(started.code_verifier)) return jsonError(502, "OAUTH_START_FAILED");
+      const authorization = new URL(started.authorization_url);
+      const expectedHost = providerValue === "google" ? "accounts.google.com" : "login.microsoftonline.com";
+      if (authorization.protocol !== "https:" || authorization.hostname !== expectedHost ||
+          authorization.searchParams.get("state") !== started.state ||
+          authorization.searchParams.get("redirect_uri") !== redirectUri ||
+          authorization.searchParams.get("code_challenge_method") !== "S256") return jsonError(502, "OAUTH_START_FAILED");
+      const issuedAt = Math.floor(now() / 1000);
+      const transaction: LinkTransaction = {
+        version: 1, provider: providerValue, state: started.state,
+        codeVerifier: started.code_verifier, redirectUri, issuedAt,
+        expiresAt: issuedAt + BFF_OAUTH_TRANSACTION_TTL_SECONDS,
+        purpose: "ACCOUNT_LINK", bffSessionId: active.session.sessionId,
+        credentialVersion: active.session.version,
+      };
+      const sealed = await options.transactionProtector.seal(transaction);
+      if (typeof sealed !== "string" || sealed.length > 3000) return jsonError(503, "OAUTH_START_FAILED");
+      adapter.routeResponse.cookies.set(cookieName(started.state), sealed, {
+        ...COOKIE_OPTIONS, maxAge: BFF_OAUTH_TRANSACTION_TTL_SECONDS,
+      });
+      return adapter.commit(302, undefined, authorization);
+    } catch { return adapter.commit(503, { detail: { code: "OAUTH_START_FAILED", message: "Account linking is temporarily unavailable." } }); }
+  }
+
+  async function callback(request: Request, providerValue: string): Promise<Response> {
+    if (!safeProvider(providerValue)) return jsonError(404, "NOT_FOUND");
+    if (request.method !== "GET") return jsonError(405, "METHOD_NOT_ALLOWED");
+    const adapter = adapters(request);
+    let callback: URL;
+    try { callback = new URL(request.url); } catch { return jsonError(400, "INVALID_CALLBACK"); }
+    const expected = callbackUrl(options.callbackUris[providerValue]);
+    const states = callback.searchParams.getAll("state");
+    const codes = callback.searchParams.getAll("code");
+    const errors = callback.searchParams.getAll("error");
+    if (callback.origin !== expected.origin || callback.pathname !== expected.pathname ||
+        states.length !== 1 || codes.length > 1 || errors.length > 1 ||
+        (codes.length === 1 && errors.length === 1)) return jsonError(400, "INVALID_CALLBACK");
+    const state = states[0];
+    if (!state || !stateValid(state)) return jsonError(400, "INVALID_CALLBACK");
+    const name = cookieName(state);
+    const sealed = adapter.cookie(name);
+    const active = await current(request, adapter, false);
+    if (!active || !sealed || errors.length || codes.length !== 1 || !codes[0] || codes[0].length > 4096) {
+      adapter.routeResponse.cookies.set(name, "", { ...COOKIE_OPTIONS, maxAge: 0 });
+      return adapter.commit(303, undefined, new URL("/app/dashboard?account_link=failed", expected.origin));
+    }
+    let decoded: unknown;
+    try { decoded = await options.transactionProtector.open(sealed); }
+    catch { decoded = null; }
+    const timestamp = Math.floor(now() / 1000);
+    if (!transactionValid(decoded, providerValue, active.session.sessionId, active.session.version, timestamp) ||
+        decoded.state !== state || decoded.redirectUri !== expected.toString()) {
+      adapter.routeResponse.cookies.set(name, "", { ...COOKIE_OPTIONS, maxAge: 0 });
+      return adapter.commit(303, undefined, new URL("/app/dashboard?account_link=expired", expected.origin));
+    }
+    if (providerValue === "google") {
+      const pending: LinkTransaction = { ...decoded, authorizationCode: codes[0], callbackReceivedAt: timestamp };
+      const protectedPending = await options.transactionProtector.seal(pending);
+      adapter.routeResponse.cookies.set(name, protectedPending, { ...COOKIE_OPTIONS, maxAge: Math.max(1, decoded.expiresAt - timestamp) });
+      const destination = new URL("/app/dashboard?account_link=google&status=password_required", expected.origin);
+      return adapter.commit(303, undefined, destination);
+    }
+
+    adapter.routeResponse.cookies.set(name, "", { ...COOKIE_OPTIONS, maxAge: 0 });
+    try {
+      await options.core.completeMicrosoftLink({
+        accessToken: active.credentials.accessToken, code: codes[0],
+        state, codeVerifier: decoded.codeVerifier,
+      });
+      return adapter.commit(303, undefined, new URL("/app/dashboard?account_link=microsoft&status=linked", expected.origin));
+    } catch {
+      return adapter.commit(303, undefined, new URL("/app/dashboard?account_link=microsoft&status=failed", expected.origin));
+    }
+  }
+
+  async function completeGoogle(request: Request): Promise<Response> {
+    if (request.method !== "POST") return jsonError(405, "METHOD_NOT_ALLOWED");
+    if (!sameOrigin(request, origins)) return jsonError(403, "REQUEST_REJECTED");
+    const type = request.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+    if (type !== "application/json") return jsonError(415, "UNSUPPORTED_MEDIA_TYPE");
+    const length = request.headers.get("content-length");
+    if (length && (!/^\d+$/.test(length) || Number(length) > 1024)) return jsonError(413, "REQUEST_TOO_LARGE");
+    let body: unknown;
+    try {
+      const raw = await request.text();
+      if (raw.length > 1024) return jsonError(413, "REQUEST_TOO_LARGE");
+      body = JSON.parse(raw);
+    } catch { return jsonError(400, "INVALID_REQUEST"); }
+    if (!body || typeof body !== "object" || Array.isArray(body) ||
+        Object.keys(body as object).length !== 1 ||
+        typeof (body as Record<string, unknown>).password !== "string" ||
+        ((body as Record<string, unknown>).password as string).length < 8 ||
+        ((body as Record<string, unknown>).password as string).length > 128) return jsonError(400, "INVALID_REQUEST");
+    const adapter = adapters(request);
+    const active = await current(request, adapter, true);
+    if (!active) return jsonError(401, "SESSION_OR_CSRF_INVALID");
+    const prefix = BFF_OAUTH_COOKIE_PREFIX;
+    const entries = [...parseCookies(request.headers.get("cookie")).entries()]
+      .filter(([key, value]) => key.startsWith(prefix) && typeof value === "string");
+    if (entries.length !== 1) return jsonError(400, "LINK_TRANSACTION_INVALID");
+    const [name, sealed] = entries[0] as [string, string];
+    let decoded: unknown;
+    try { decoded = await options.transactionProtector.open(sealed); } catch { decoded = null; }
+    const timestamp = Math.floor(now() / 1000);
+    if (!transactionValid(decoded, "google", active.session.sessionId, active.session.version, timestamp) ||
+        typeof decoded.authorizationCode !== "string" || decoded.authorizationCode.length < 1 ||
+        decoded.authorizationCode.length > 4096 || decoded.callbackReceivedAt !== timestamp &&
+        (typeof decoded.callbackReceivedAt !== "number" || timestamp - decoded.callbackReceivedAt > 300)) {
+      adapter.routeResponse.cookies.set(name, "", { ...COOKIE_OPTIONS, maxAge: 0 });
+      return adapter.commit(400, { detail: { code: "LINK_TRANSACTION_INVALID", message: "Start account linking again." } });
+    }
+    adapter.routeResponse.cookies.set(name, "", { ...COOKIE_OPTIONS, maxAge: 0 });
+    try {
+      const result = await options.core.completeGoogleLink({
+        accessToken: active.credentials.accessToken,
+        password: (body as Record<string, string>).password,
+        code: decoded.authorizationCode, state: decoded.state,
+        codeVerifier: decoded.codeVerifier, redirectUri: decoded.redirectUri,
+      });
+      return adapter.commit(200, result);
+    } catch {
+      return adapter.commit(502, { detail: { code: "GOOGLE_LINK_FAILED", message: "Google account linking failed. Start again if the authorization has expired." } });
+    }
+  }
+
+  return Object.freeze({ start, callback, completeGoogle });
+}
