@@ -68,39 +68,33 @@ async function readJson(response: Response): Promise<unknown> {
   }
   if (!response.body) throw new BffOAuthCoreClientError();
 
-  const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
+  let bytes: Uint8Array | null = null;
   let total = 0;
   try {
+    const reader = response.body.getReader();
     while (true) {
       const part = await reader.read();
       if (part.done) break;
       total += part.value.byteLength;
       if (total > MAX_RESPONSE_BYTES) {
-        try {
-          await reader.cancel();
-        } catch {
-          // Preserve the bounded-response failure.
-        }
+        try { await reader.cancel(); } catch { /* bounded response failure */ }
         throw new BffOAuthCoreClientError();
       }
       chunks.push(part.value);
     }
+    bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) as unknown;
   } catch {
     throw new BffOAuthCoreClientError();
-  }
-
-  const bytes = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  try {
-    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-    return JSON.parse(text) as unknown;
-  } catch {
-    throw new BffOAuthCoreClientError();
+  } finally {
+    bytes?.fill(0);
+    for (const chunk of chunks) chunk.fill(0);
   }
 }
 
