@@ -102,7 +102,14 @@ export default function LoginPage() {
     setOAuthLoading(provider);
     try {
       const authorizationUrl = await beginOAuth(provider);
-      window.location.href = authorizationUrl;
+      // OAuth initiation is a same-origin POST so the server can enforce
+      // Origin/Fetch Metadata before issuing the provider redirect.
+      const form = document.createElement("form");
+      form.method = "POST";
+      form.action = authorizationUrl;
+      form.hidden = true;
+      document.body.appendChild(form);
+      form.submit();
     } catch (e: any) {
       const providerName = provider === "google" ? "Google" : "Microsoft";
       setError(e?.message || `Failed to start ${providerName} sign-in`);
