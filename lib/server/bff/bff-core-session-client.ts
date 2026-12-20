@@ -349,6 +349,14 @@ export function createBffCoreSessionClient(
     },
 
     async replaceCredentials(input: ReplaceBffCredentials): Promise<boolean> {
+      if (
+        !UUID_PATTERN.test(input.sessionId) ||
+        !UUID_PATTERN.test(input.refreshAttemptId) ||
+        !Number.isSafeInteger(input.expectedVersion) ||
+        input.expectedVersion < 1
+      ) {
+        return false;
+      }
       const result = await request(
         "bff.session.credentials.replace",
         `/api/v1/bff/sessions/${encodeURIComponent(input.sessionId)}/credentials`,
