@@ -588,15 +588,50 @@ describe("BFF session lifecycle service", () => {
     await expect(resolveBffSession(created.handle, deps)).resolves.toBeNull();
   });
 
+  it("serializes competing refresh attempts and releases only the matching lease", async () => {
+    const { store } = makeStore();
+    const { protector } = makeProtector();
+    const deps = dependencies(store, protector);
+    const created = await createBffSession({ credentialPayload: PAYLOAD }, deps);
+    const firstAttempt = await acquireRefresh(created.handle, deps);
+    const competing = await claimBffSessionRefresh(
+      created.handle,
+      1,
+      "22222222-2222-4222-8222-222222222222",
+      deps,
+    );
+
+    expect(competing?.status).toBe("IN_PROGRESS");
+    await expect(
+      releaseBffSessionRefresh(created.handle, 1, "33333333-3333-4333-8333-333333333333", deps),
+    ).resolves.toBe(false);
+    await expect(
+      releaseBffSessionRefresh(created.handle, 1, firstAttempt, deps),
+    ).resolves.toBe(true);
+
+    const secondAttempt = await acquireRefresh(
+      created.handle,
+      deps,
+      1,
+    );
+    expect(secondAttempt).toBe(firstAttempt);
+    expect(store.releaseRefresh).toHaveBeenCalledWith(
+      created.sessionId,
+      1,
+      firstAttempt,
+    );
+  });
+
   it("serializes concurrent credential CAS attempts so only one writer wins", async () => {
     const { store, getSaved } = makeStore();
     const { protector } = makeProtector();
     const deps = dependencies(store, protector);
     const created = await createBffSession({ credentialPayload: PAYLOAD }, deps);
+    const attemptId = await acquireRefresh(created.handle, deps);
 
     const outcomes = await Promise.all([
-      replaceBffCredentialPayload(created.handle, Buffer.from('{"generation":2}'), deps),
-      replaceBffCredentialPayload(created.handle, Buffer.from('{"generation":3}'), deps),
+      replaceBffCredentialPayload(created.handle, attemptId, Buffer.from('{"generation":2}'), deps),
+      replaceBffCredentialPayload(created.handle, attemptId, Buffer.from('{"generation":3}'), deps),
     ]);
 
     expect(outcomes.filter(Boolean)).toHaveLength(1);
@@ -745,7 +780,7 @@ describe("BFF session lifecycle service", () => {
     } satisfies BffSessionStore;
 
     await expect(
-      replaceBffCredentialPayload(
+      replaceAfterClaim(
         created.handle,
         Buffer.from('{"refresh_token":"rotated"}'),
         dependencies(staleStore, protector),
