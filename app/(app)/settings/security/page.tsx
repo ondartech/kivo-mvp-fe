@@ -56,7 +56,8 @@ export default function SecuritySettingsPage() {
     const params = new URLSearchParams(window.location.search);
     const provider = params.get("account_link");
     const status = params.get("status");
-    const state = params.get("state");
+    const fragment = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    const state = fragment.get("state");
     if (provider === "google" && status === "password_required" && state) {
       setGoogleState(state);
       setGooglePasswordRequired(true);
@@ -73,8 +74,7 @@ export default function SecuritySettingsPage() {
       setError("The account-link request expired or was not completed. Start again.");
     }
 
-    if (params.has("account_link") || params.has("state")) {
-      params.delete("state");
+    if (params.has("account_link") || window.location.hash) {
       const query = params.toString();
       window.history.replaceState({}, "", query ? `${window.location.pathname}?${query}` : window.location.pathname);
     }
