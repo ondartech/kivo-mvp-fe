@@ -63,6 +63,7 @@ async function admitBffDispatch(
       !(credentialPayload instanceof Uint8Array) ||
       credentialPayload.byteLength === 0
     ) {
+      if (credentialPayload instanceof Uint8Array) credentialPayload.fill(0);
       throw new Error("Invalid credential payload");
     }
   } catch {
