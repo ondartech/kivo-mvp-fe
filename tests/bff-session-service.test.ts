@@ -508,7 +508,7 @@ describe("BFF session lifecycle service", () => {
     const created = await createBffSession({ credentialPayload: PAYLOAD }, deps);
 
     await expect(
-      replaceBffCredentialPayload(created.handle, Buffer.from('{"access_token":"next"}'), deps),
+      replaceAfterClaim(created.handle, Buffer.from('{"access_token":"next"}'), deps),
     ).resolves.toBe(true);
     expect(store.replaceCredentials).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -531,7 +531,7 @@ describe("BFF session lifecycle service", () => {
     } satisfies BffSessionStore;
 
     await expect(
-      replaceBffCredentialPayload(created.handle, PAYLOAD, dependencies(staleStore, protector)),
+      replaceAfterClaim(created.handle, PAYLOAD, dependencies(staleStore, protector)),
     ).resolves.toBe(false);
   });
 
@@ -545,7 +545,7 @@ describe("BFF session lifecycle service", () => {
     expect(getSaved()?.version).toBe(1);
 
     await expect(
-      replaceBffCredentialPayload(
+      replaceAfterClaim(
         created.handle,
         Buffer.from('{"access_token":"rotated","refresh_token":"rotated"}'),
         deps,
@@ -619,7 +619,7 @@ describe("BFF session lifecycle service", () => {
     };
 
     await expect(
-      replaceBffCredentialPayload(
+      replaceAfterClaim(
         created.handle,
         Buffer.from('{"refresh_token":"already-rotated"}'),
         { ...deps, protector: failingProtector },
@@ -650,7 +650,7 @@ describe("BFF session lifecycle service", () => {
     } satisfies BffSessionStore;
 
     await expect(
-      replaceBffCredentialPayload(
+      replaceAfterClaim(
         created.handle,
         Buffer.from('{"refresh_token":"rotated"}'),
         dependencies(ambiguousStore, protector),
@@ -686,7 +686,7 @@ describe("BFF session lifecycle service", () => {
 
     let captured: unknown;
     try {
-      await replaceBffCredentialPayload(
+      await replaceAfterClaim(
         created.handle,
         Buffer.from('{"refresh_token":"rotated"}'),
         dependencies(failingStore, protector),
@@ -722,7 +722,7 @@ describe("BFF session lifecycle service", () => {
     } satisfies BffSessionStore;
 
     await expect(
-      replaceBffCredentialPayload(
+      replaceAfterClaim(
         created.handle,
         Buffer.from('{"refresh_token":"rotated"}'),
         dependencies(failingStore, protector),
