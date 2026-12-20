@@ -11,7 +11,7 @@ import {
 
 const STATE = "S".repeat(43);
 const VERIFIER = "v".repeat(64);
-const CALLBACK = "https://app.getondar.com/api/auth/callback/google";
+const CALLBACK = "https://app.getondar.com/api/bff/oauth/google/callback";
 const NOW = 1_797_000_000_000;
 
 function makeHarness() {
@@ -49,7 +49,7 @@ function makeHarness() {
     memberships: [{ organization_id: "org-1", role: "OWNER", status: "ACTIVE" }],
   };
   const dependencies: BffOAuthDependencies = {
-    callbackUris: { google: CALLBACK, microsoft: "https://app.getondar.com/api/auth/callback/microsoft" },
+    callbackUris: { google: CALLBACK, microsoft: "https://app.getondar.com/api/bff/oauth/microsoft/callback" },
     now: () => NOW,
     transactionProtector: {
       seal: vi.fn(async (value) => Buffer.from(JSON.stringify(value)).toString("base64url")),
@@ -115,6 +115,21 @@ describe("BFF server-side OAuth flow", () => {
       code_verifier: VERIFIER,
     });
 
+    await expect(
+      startBffOAuth("google", h.request, h.response, h.dependencies),
+    ).rejects.toMatchObject({ name: "BffOAuthFlowError" });
+    expect(h.response.cookies.set).not.toHaveBeenCalled();
+  });
+
+
+  it("rejects an unexpected Google nonce parameter", async () => {
+    const h = makeHarness();
+    const original = vi.mocked(h.dependencies.core.start);
+    original.mockResolvedValue({
+      authorization_url: `https://accounts.google.com/o/oauth2/v2/auth?response_type=code&client_id=client&scope=openid%20email%20profile&redirect_uri=${encodeURIComponent(CALLBACK)}&nonce=${"n".repeat(43)}&state=${STATE}&code_challenge=${createHash("sha256").update(VERIFIER).digest("base64url")}&code_challenge_method=S256`,
+      state: STATE,
+      code_verifier: VERIFIER,
+    });
     await expect(
       startBffOAuth("google", h.request, h.response, h.dependencies),
     ).rejects.toMatchObject({ name: "BffOAuthFlowError" });
