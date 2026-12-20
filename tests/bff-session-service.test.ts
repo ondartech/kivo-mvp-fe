@@ -199,6 +199,16 @@ async function acquireRefresh(
   return attemptId;
 }
 
+async function replaceAfterClaim(
+  handle: string,
+  payload: Uint8Array,
+  deps: BffSessionDependencies,
+  expectedVersion = 1,
+): Promise<boolean> {
+  const attemptId = await acquireRefresh(handle, deps, expectedVersion);
+  return replaceBffCredentialPayload(handle, attemptId, payload, deps);
+}
+
 function dependencies(
   store: BffSessionStore,
   protector: BffCredentialProtector,
