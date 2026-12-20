@@ -277,6 +277,7 @@ export function createBffCoreSessionClient(
     }
     if (!isBoundedString(token, 1, 16_384)) throw new BffCoreSessionClientError();
 
+    const requestBody = Buffer.from(JSON.stringify(body), "utf8");
     let response: Response;
     try {
       response = await requestFetch(new URL(path, baseUrl), {
@@ -286,15 +287,17 @@ export function createBffCoreSessionClient(
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify(body),
+        body: requestBody,
         cache: "no-store",
         credentials: "omit",
         redirect: "error",
         signal: AbortSignal.timeout(timeoutMs),
       });
     } catch {
+      requestBody.fill(0);
       throw new BffCoreSessionClientError();
     }
+    requestBody.fill(0);
 
     if (!acceptedStatuses.includes(response.status)) {
       try {
