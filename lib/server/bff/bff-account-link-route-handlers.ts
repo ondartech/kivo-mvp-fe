@@ -221,6 +221,10 @@ export function createBffAccountLinkRouteHandlers(options: {
       return adapter.commit(303, undefined, new URL("/app/dashboard?account_link=expired", expected.origin));
     }
     if (providerValue === "google") {
+      if (decoded.authorizationCode !== undefined || decoded.callbackReceivedAt !== undefined) {
+        adapter.routeResponse.cookies.set(name, "", { ...COOKIE_OPTIONS, maxAge: 0 });
+        return adapter.commit(303, undefined, new URL("/app/dashboard?account_link=google&status=expired", expected.origin));
+      }
       const pending: LinkTransaction = { ...decoded, authorizationCode: codes[0], callbackReceivedAt: timestamp };
       const protectedPending = await options.transactionProtector.seal(pending);
       adapter.routeResponse.cookies.set(name, protectedPending, { ...COOKIE_OPTIONS, maxAge: Math.max(1, decoded.expiresAt - timestamp) });
