@@ -89,6 +89,44 @@ membership.
 Unknown deeper Ondar hosts such as `foo.bar.getondar.com` return 404 rather than being
 guessed into a tenant context.
 
+
+## Browser BFF runtime configuration
+
+The browser-facing BFF routes are mounted under `/api/bff`. They are Node.js,
+force-dynamic routes and fail closed with a generic, non-cacheable 503 when the
+server-only composition cannot be created.
+
+Required runtime inputs:
+
+- `BFF_CORE_BASE_URL`: HTTPS Core API origin (localhost HTTP is permitted only for local development).
+- `BFF_GOOGLE_CALLBACK_URI` and `BFF_MICROSOFT_CALLBACK_URI`: exact HTTPS callback URLs registered with the identity providers and Core. The route paths are `/api/bff/oauth/google/callback` and `/api/bff/oauth/microsoft/callback`.
+- `BFF_ALLOWED_ORIGINS`: comma-separated exact browser origins, with no spaces or trailing slash (for example, `https://app.getondar.com`). Each origin is validated; wildcard origins are not accepted.
+- `BFF_SESSION_LOOKUP_KEY` and `BFF_CSRF_KEY`: independently generated, canonical base64url-encoded random 32-byte keys.
+- `BFF_CREDENTIAL_ENCRYPTION_ACTIVE_KEY_ID`, `BFF_CREDENTIAL_ENCRYPTION_KEY_<id>`, and optionally `BFF_CREDENTIAL_ENCRYPTION_PREVIOUS_KEY_ID` plus its corresponding key.
+- `BFF_OAUTH_TRANSACTION_ENCRYPTION_ACTIVE_KEY_ID`, `BFF_OAUTH_TRANSACTION_ENCRYPTION_KEY_<id>`, and optionally `BFF_OAUTH_TRANSACTION_ENCRYPTION_PREVIOUS_KEY_ID` plus its corresponding key.
+- `BFF_WORKLOAD_ISSUER`, `BFF_WORKLOAD_AUDIENCE`, `BFF_WORKLOAD_SUBJECT`, `BFF_WORKLOAD_SIGNING_ALGORITHM` (`RS256` or `PS256`), and `BFF_WORKLOAD_PRIVATE_KEY_PEM`.
+
+All AES and lookup/CSRF keys must be independent. Keep every value server-side;
+never use a `NEXT_PUBLIC_` prefix, commit secrets, or log key material. The
+workload private key must be RSA with a modulus of at least 2048 bits. Key
+rotation uses the active and optional previous key IDs for each protected key
+ring; the session lookup and CSRF keys are separate single keys.
+
+Mounted endpoints:
+
+- `GET /api/bff/csrf`
+- `GET|POST|PUT|PATCH|DELETE /api/bff/core/[...path]` (the proxy still enforces its generated-OpenAPI operation allowlist)
+- `POST /api/bff/auth/refresh`
+- `POST /api/bff/auth/logout`
+- `POST /api/bff/oauth/{google|microsoft}/start`
+- `GET /api/bff/oauth/{google|microsoft}/callback`
+
+`BFF_ALLOWED_ORIGINS` is an exact-origin allowlist. Tenant vanity origins are
+not implicitly trusted; if browser BFF requests are served from tenant hosts,
+their origin policy must be explicitly designed and validated before those
+hosts are enabled. This source change does not provision keys, configure
+identity providers/Core workload trust, or certify the runtime.
+
 ## Validation
 
 Before merging frontend changes:
