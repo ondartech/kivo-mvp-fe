@@ -39,14 +39,13 @@ const DEFAULT_MAX_REQUEST_BYTES = 10 * 1024 * 1024;
 const MAX_COOKIE_HEADER_BYTES = 16 * 1024;
 const MAX_QUERY_BYTES = 8 * 1024;
 const MAX_QUERY_CREDENTIAL_NAMES = new Set([
-  "access_token",
-  "refresh_token",
-  "id_token",
+  "accesstoken",
+  "refreshtoken",
+  "idtoken",
   "authorization",
-  "code_verifier",
-  "client_secret",
-  "api_key",
-  "api-key",
+  "codeverifier",
+  "clientsecret",
+  "apikey",
   "password",
   "token",
 ]);
@@ -262,7 +261,7 @@ function requestPathMatches(url: URL, pathSegments: readonly string[]): boolean 
 function validateQuery(url: URL): boolean {
   if (url.search.length > MAX_QUERY_BYTES) return false;
   for (const key of url.searchParams.keys()) {
-    if (MAX_QUERY_CREDENTIAL_NAMES.has(key.toLowerCase())) return false;
+    if (MAX_QUERY_CREDENTIAL_NAMES.has(key.toLowerCase().replace(/[-_]/g, ""))) return false;
   }
   return true;
 }
