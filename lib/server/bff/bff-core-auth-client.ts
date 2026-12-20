@@ -25,6 +25,10 @@ export type BffCoreRefreshResult = {
 
 type FetchLike = (input: URL, init: RequestInit) => Promise<Response>;
 
+export type BffCoreAuthClient = {
+  refresh(refreshToken: string): Promise<BffCoreRefreshResult>;
+};
+
 type ClientOptions = {
   baseUrl: string;
   tokenProvider: BffWorkloadTokenProvider;
