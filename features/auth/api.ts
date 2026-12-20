@@ -130,21 +130,17 @@ export async function listAuthMethods(): Promise<{ methods: AuthMethod[] }> {
   );
 }
 
-export async function linkGoogleAccount(params: {
+export async function linkGoogleAccount(_params: {
   password: string;
   code: string;
   state: string;
   code_verifier?: string;
   redirect_uri?: string;
 }): Promise<{ message: string }> {
-  return requestBffJson<{ message: string }>(
-    "/api/bff/core/auth/google/link",
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(params),
-    },
-    "Failed to link Google account",
+  throw new AuthApiError(
+    "Account linking requires the server-side OAuth handoff and is not exposed through the generic proxy",
+    503,
+    "OAUTH_SERVER_HANDOFF_REQUIRED",
   );
 }
 
@@ -156,20 +152,16 @@ export async function unlinkGoogleAccount(): Promise<{ message: string }> {
   );
 }
 
-export async function linkMicrosoftAccount(params: {
+export async function linkMicrosoftAccount(_params: {
   password: string;
   code: string;
   state: string;
   code_verifier: string;
 }): Promise<{ message: string }> {
-  return requestBffJson<{ message: string }>(
-    "/api/bff/core/auth/microsoft/link",
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(params),
-    },
-    "Failed to link Microsoft account",
+  throw new AuthApiError(
+    "Account linking requires the server-side OAuth handoff and is not exposed through the generic proxy",
+    503,
+    "OAUTH_SERVER_HANDOFF_REQUIRED",
   );
 }
 
