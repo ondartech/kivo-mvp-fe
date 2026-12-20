@@ -160,7 +160,7 @@ function validateProvider(provider: string): asserts provider is BffOAuthProvide
 }
 
 function validateState(state: string): void {
-  if (!/^[A-Za-z0-9_-]{32,128}$/.test(state)) {
+  if (!/^[A-Za-z0-9._~-]{32,128}$/.test(state)) {
     throw new BffOAuthFlowError();
   }
 }
@@ -244,7 +244,7 @@ function validateAuthorizationUrl(
     responseTypes.length !== 1 ||
     responseTypes[0] !== "code" ||
     nonces.length !== 1 ||
-    !/^[A-Za-z0-9_-]{32,128}$/.test(nonces[0] ?? "") ||
+    !/^[A-Za-z0-9._~-]{32,128}$/.test(nonces[0] ?? "") ||
     clientIds.length !== 1 ||
     !clientIds[0] ||
     clientIds[0].length > 512 ||
@@ -279,7 +279,7 @@ function isTransaction(value: unknown): value is BffOAuthTransaction {
     transaction.version === 1 &&
     (transaction.provider === "google" || transaction.provider === "microsoft") &&
     typeof transaction.state === "string" &&
-    /^[A-Za-z0-9_-]{32,128}$/.test(transaction.state) &&
+    /^[A-Za-z0-9._~-]{32,128}$/.test(transaction.state) &&
     typeof transaction.codeVerifier === "string" &&
     /^[A-Za-z0-9._~-]{43,128}$/.test(transaction.codeVerifier) &&
     typeof transaction.redirectUri === "string" &&
