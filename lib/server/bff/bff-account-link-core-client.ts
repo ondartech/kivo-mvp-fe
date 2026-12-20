@@ -79,8 +79,17 @@ async function readError(response: Response): Promise<BffAccountLinkCoreClientEr
 }
 
 async function readJson(response: Response): Promise<unknown> {
+  const contentType = response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
   const declared = response.headers.get("content-length");
-  if (declared !== null && (!/^\d+$/.test(declared) || Number(declared) > MAX_RESPONSE_BYTES)) {
+  if (
+    contentType !== "application/json" ||
+    (declared !== null && (
+      !/^\d+$/.test(declared) ||
+      !Number.isSafeInteger(Number(declared)) ||
+      Number(declared) > MAX_RESPONSE_BYTES
+    ))
+  ) {
+    try { await response.body?.cancel(); } catch { /* reject malformed Core response */ }
     throw new BffAccountLinkCoreClientError();
   }
   if (!response.body) throw new BffAccountLinkCoreClientError();
