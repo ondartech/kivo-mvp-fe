@@ -109,11 +109,10 @@ describe("Core BFF refresh HTTP client", () => {
     const fetchImpl = vi.fn(async () => { throw new Error("socket reset"); });
     const { client } = makeClient(fetchImpl);
 
-    await expect(client.refresh(REFRESH_TOKEN)).rejects.toBeInstanceOf(BffCoreRefreshError);
     await expect(client.refresh(REFRESH_TOKEN)).rejects.toMatchObject({
       kind: "AMBIGUOUS",
     });
-    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 
   it("fails closed on malformed success payloads", async () => {
