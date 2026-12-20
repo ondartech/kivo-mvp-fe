@@ -69,7 +69,7 @@ export async function fetchWithBff(
   }
   if (
     target.origin !== window.location.origin ||
-    !target.pathname.startsWith("/api/bff/core/") ||
+    (!target.pathname.startsWith("/api/bff/core/") && !target.pathname.startsWith("/api/bff/account-link/")) ||
     target.username ||
     target.password ||
     target.hash
