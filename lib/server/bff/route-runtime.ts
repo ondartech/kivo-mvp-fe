@@ -24,7 +24,9 @@ function decodeKey(value: string): Uint8Array {
   ) {
     throw new Error("BFF runtime is not configured");
   }
-  return new Uint8Array(bytes);
+  const decoded = new Uint8Array(bytes);
+  bytes.fill(0);
+  return decoded;
 }
 
 function keyRing(prefix: string): {
