@@ -81,6 +81,7 @@ export function createBffServerRuntime(options: BffServerRuntimeOptions): {
   oauth: ReturnType<typeof createBffOAuthRouteHandlers>;
   auth: ReturnType<typeof createBffAuthRouteHandlers>;
   proxy: BffCoreProxy;
+  passwordLogin: ReturnType<typeof createBffPasswordLoginRouteHandlers>;
 } {
   if (
     !options ||
