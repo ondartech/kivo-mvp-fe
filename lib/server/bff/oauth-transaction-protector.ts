@@ -18,7 +18,7 @@ type ProtectorOptions = {
 };
 
 const PURPOSE = "ondar-bff-oauth-transaction:v1";
-const STATE_PATTERN = /^[A-Za-z0-9_-]{32,128}$/;
+const STATE_PATTERN = /^[A-Za-z0-9._~-]{32,128}$/;
 const KEY_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const BASE64URL_PATTERN = /^[A-Za-z0-9_-]+$/;
 
