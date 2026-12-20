@@ -84,10 +84,11 @@ async function readJson(response: Response): Promise<unknown> {
     throw new BffAccountLinkCoreClientError();
   }
   if (!response.body) throw new BffAccountLinkCoreClientError();
-  const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
+  let bytes: Uint8Array | null = null;
   let total = 0;
   try {
+    const reader = response.body.getReader();
     while (true) {
       const part = await reader.read();
       if (part.done) break;
@@ -98,18 +99,14 @@ async function readJson(response: Response): Promise<unknown> {
       }
       chunks.push(part.value);
     }
-  } catch {
-    throw new BffAccountLinkCoreClientError();
-  }
-  const bytes = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
-  try {
+    bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
     return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) as unknown;
   } catch {
     throw new BffAccountLinkCoreClientError();
   } finally {
-    bytes.fill(0);
+    bytes?.fill(0);
     for (const chunk of chunks) chunk.fill(0);
   }
 }
