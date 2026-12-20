@@ -9,7 +9,7 @@ vi.mock("@/lib/server/bff/route-runtime", () => ({ getBffRouteRuntime }));
 import { GET as csrfGet } from "@/app/api/bff/csrf/route";
 import { GET as proxyGet, POST as proxyPost } from "@/app/api/bff/core/[...path]/route";
 import { POST as refreshPost } from "@/app/api/bff/auth/refresh/route";
-import { POST as logoutPost } from "@/app/api/bff/auth/logout/route";
+import { POST as logoutPost } from "@/app/api/bff/auth/logout/route";\nimport { POST as loginPost } from "@/app/api/bff/auth/login/route";
 
 describe("mounted BFF security route modules", () => {
   beforeEach(() => getBffRouteRuntime.mockReset());
@@ -69,7 +69,21 @@ describe("mounted BFF security route modules", () => {
     expect(logout).toHaveBeenCalledWith(logoutRequest);
   });
 
-  it("returns sanitized no-store 503 when composition fails", async () => {
+
+  it("delegates password login to the server-side credential handoff", async () => {
+    const request = new Request("https://app.getondar.com/api/bff/auth/login", {
+      method: "POST",
+      headers: { Origin: "https://app.getondar.com", "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "person@example.com", password: "secret" }),
+    });
+    const response = new Response(JSON.stringify({ user: { id: "u1", email: "person@example.com" }, memberships: [] }));
+    const login = vi.fn().mockResolvedValue(response);
+    getBffRouteRuntime.mockReturnValue({ passwordLogin: { login } });
+
+    expect(await loginPost(request)).toBe(response);
+    expect(login).toHaveBeenCalledWith(request);
+  });
+\n  it("returns sanitized no-store 503 when composition fails", async () => {
     getBffRouteRuntime.mockImplementation(() => {
       throw new Error("private configuration diagnostic");
     });
