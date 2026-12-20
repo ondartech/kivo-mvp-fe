@@ -304,7 +304,7 @@ export function createBffAccountLinkRouteHandlers(options: {
     const timestamp = Math.floor(now() / 1000);
     if (!transactionValid(decoded, "google", active.session.sessionId, active.session.version, timestamp) ||
         typeof decoded.authorizationCode !== "string" || decoded.authorizationCode.length < 1 ||
-        decoded.authorizationCode.length > 4096 || typeof decoded.callbackReceivedAt !== "number" ||
+        decoded.authorizationCode.length > 4096 || typeof decoded.callbackReceivedAt !== "number" || !Number.isSafeInteger(decoded.callbackReceivedAt) ||
         decoded.callbackReceivedAt > timestamp || timestamp - decoded.callbackReceivedAt > 300) {
       adapter.routeResponse.cookies.set(name, "", { ...COOKIE_OPTIONS, maxAge: 0 });
       return adapter.commit(400, { detail: { code: "LINK_TRANSACTION_INVALID", message: "Start account linking again." } });
