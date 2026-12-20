@@ -138,3 +138,30 @@ Ordinary password authentication remains mandatory after a challenge.
 This README is a release action list, **not a certification statement**.
 Merging this code does not mean the Cloudflare challenge provider,
 edge-origin isolation, Redis, or real-user SLA has passed validation.
+
+## BFF-04 OAuth route activation contract
+
+The BFF-04 source now mounts server-only OAuth routes:
+
+- Initiation: `POST /api/bff/oauth/google/start` or `POST /api/bff/oauth/microsoft/start`
+- Callback: `GET /api/bff/oauth/google/callback` or `GET /api/bff/oauth/microsoft/callback`
+
+Initiation is a same-origin POST (for example, a browser form submission), not a top-level GET. The browser receives only the provider redirect; the PKCE verifier and Core credential pair remain server-side. Callback URLs registered with Google/Microsoft and configured in Core must exactly match the corresponding BFF callback URI.
+
+The route composition is intentionally fail-closed. Until every required server-only variable is present and valid, the route returns a generic 503 and does not initiate OAuth. No Azure-specific secret store or managed identity is assumed.
+
+Required server-only deployment inputs:
+
+- `BFF_CORE_BASE_URL`: trusted HTTPS Core API origin (localhost HTTP may be used for local development).
+- `BFF_GOOGLE_CALLBACK_URI`, `BFF_MICROSOFT_CALLBACK_URI`: exact absolute callback URLs, including the route path.
+- `BFF_SESSION_LOOKUP_KEY`: base64url-encoded random key, at least 32 bytes.
+- `BFF_CREDENTIAL_ENCRYPTION_ACTIVE_KEY_ID` and `BFF_CREDENTIAL_ENCRYPTION_KEY_<id>`: active AES-256 key ID and its 32-byte base64url key.
+- `BFF_OAUTH_TRANSACTION_ENCRYPTION_ACTIVE_KEY_ID` and `BFF_OAUTH_TRANSACTION_ENCRYPTION_KEY_<id>`: active AES-256 key ID and its 32-byte base64url key.
+- Optional previous-key rotation inputs: `BFF_CREDENTIAL_ENCRYPTION_PREVIOUS_KEY_ID` plus its matching key variable, and `BFF_OAUTH_TRANSACTION_ENCRYPTION_PREVIOUS_KEY_ID` plus its matching key variable.
+- `BFF_WORKLOAD_ISSUER`, `BFF_WORKLOAD_AUDIENCE`, `BFF_WORKLOAD_SUBJECT`: exact workload identity claims registered and accepted by Core.
+- `BFF_WORKLOAD_SIGNING_ALGORITHM`: `RS256` or `PS256`.
+- `BFF_WORKLOAD_PRIVATE_KEY_PEM`: PEM-encoded RSA private key used by the server-side signer.
+
+All values above are server-only. Never prefix them with `NEXT_PUBLIC_`, commit real values, or expose them in logs. Use independent random 32-byte keys for the two AES-256-GCM purposes. Keep old decryption keys configured only for the approved rotation window; remove them after all records encrypted with them have expired or been re-encrypted.
+
+This route integration is source implementation only. It is not a claim that provider registration, Core workload trust, key custody, environment provisioning, runtime tests, or production activation have been completed.
