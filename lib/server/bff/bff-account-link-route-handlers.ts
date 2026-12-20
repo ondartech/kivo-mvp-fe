@@ -76,6 +76,29 @@ function sameOrigin(request: Request, origins: ReadonlySet<string>): boolean {
   const site = request.headers.get("sec-fetch-site");
   return origin !== null && origins.has(origin) && (site === null || site === "same-origin");
 }
+
+function validateOrigins(values: readonly string[]): Set<string> {
+  if (!Array.isArray(values) || values.length < 1 || values.length > 16) {
+    throw new Error("BFF account-link origin configuration is invalid");
+  }
+  const result = new Set<string>();
+  for (const value of values) {
+    let url: URL;
+    try { url = new URL(value); }
+    catch { throw new Error("BFF account-link origin configuration is invalid"); }
+    const localHttp = url.protocol === "http:" &&
+      ["localhost", "127.0.0.1"].includes(url.hostname);
+    if ((url.protocol !== "https:" && !localHttp) || url.username || url.password ||
+        url.pathname !== "/" || url.search || url.hash || url.origin !== value) {
+      throw new Error("BFF account-link origin configuration is invalid");
+    }
+    result.add(url.origin);
+  }
+  if (result.size !== values.length) {
+    throw new Error("BFF account-link origin configuration contains duplicates");
+  }
+  return result;
+}
 function callbackUrl(value: string): URL {
   const url = new URL(value);
   const local = url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname);
@@ -130,7 +153,7 @@ export function createBffAccountLinkRouteHandlers(options: {
   csrfKey: Uint8Array;
   now?: () => number;
 }) {
-  const origins = new Set(options.allowedOrigins);
+  const origins = validateOrigins(options.allowedOrigins);
   const now = options.now ?? Date.now;
   if (!options.sessions || !options.core || !options.transactionProtector ||
       !(options.csrfKey instanceof Uint8Array) || options.csrfKey.byteLength < 32 ||
