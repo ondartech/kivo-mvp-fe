@@ -122,6 +122,18 @@ describe("BFF account-link route handlers", () => {
     expect(core.startGoogleLink).not.toHaveBeenCalled();
   });
 
+
+  it("rejects oversized callback URLs before resolving the BFF session", async () => {
+    const { result, sessions, core } = handlers();
+    const response = await result.callback(new Request(
+      `${REDIRECTS.microsoft}?state=${encodeURIComponent(STATE)}&extra=${"x".repeat(8200)}`,
+      { headers: { Cookie: `__Host-ondar_session=session; ${BFF_OAUTH_COOKIE_PREFIX}${STATE}=sealed` } },
+    ), "microsoft");
+    expect(response.status).toBe(400);
+    expect(sessions.resolveSession).not.toHaveBeenCalled();
+    expect(core.completeMicrosoftLink).not.toHaveBeenCalled();
+  });
+
   it("rejects a transaction bound to a different BFF session", async () => {
     const { result, core } = handlers({
       open: async () => transaction("microsoft", { bffSessionId: "another-session" }),
