@@ -1,5 +1,5 @@
 import { serializeBffCredentialPayload } from "@/lib/server/bff/credential-payload";
-import type { BffOAuthLoginResult } from "@/lib/server/bff/oauth-flow";
+import type { BffOAuthLoginResult, BffOAuthCoreClient } from "@/lib/server/bff/oauth-flow";
 import type { BffRuntime } from "@/lib/server/bff/runtime";
 import type { BffRouteRequest, BffRouteResponse } from "@/lib/server/bff/session-route-boundary";
 
@@ -58,6 +58,7 @@ function safeError(status: number, code: string, message: string, retryAfter?: s
 export function createBffPasswordLoginRouteHandlers(options: {
   core: BffPasswordLoginCore;
   sessions: BffRuntime;
+  cleanup: Pick<BffOAuthCoreClient, "logout">;
   allowedOrigins: readonly string[];
 }) {
   const origins = new Set(options.allowedOrigins);
@@ -136,6 +137,14 @@ export function createBffPasswordLoginRouteHandlers(options: {
         });
         await options.sessions.createSession({ credentialPayload: payload }, adapter.res);
       } catch {
+        try {
+          await options.cleanup.logout({
+            accessToken: login.access_token,
+            refreshToken: login.refresh_token,
+          });
+        } catch {
+          // Best-effort cleanup; never disclose Core/provider diagnostics.
+        }
         return safeError(503, "AUTH_SESSION_UNAVAILABLE", "Sign-in is temporarily unavailable. Please try again.");
       } finally {
         payload?.fill(0);
