@@ -116,7 +116,21 @@ export function createBffPasswordLoginCoreClient(options: {
         };
       }
       if (!validLogin(payload)) throw new Error("Core login response invalid");
-      return { status: 200, result: payload, trustedLoginCookie: trustedCookieFromResponse(response) };
+      return {
+        status: 200,
+        result: {
+          access_token: payload.access_token,
+          refresh_token: payload.refresh_token,
+          expires_in: payload.expires_in,
+          user: { id: payload.user.id, email: payload.user.email },
+          memberships: payload.memberships.map(item => ({
+            organization_id: item.organization_id,
+            role: item.role,
+            status: item.status,
+          })),
+        },
+        trustedLoginCookie: trustedCookieFromResponse(response),
+      };
     },
   });
 }
