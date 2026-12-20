@@ -144,24 +144,28 @@ export function createAesGcmBffCredentialProtector(
         const key = keys.get(envelope.keyId);
         if (!key) throw new BffCredentialProtectionError();
         const packed = decodeCanonical(envelope.ciphertext);
-        const iv = packed.subarray(0, 12);
-        const tag = packed.subarray(12, 28);
-        const encrypted = packed.subarray(28);
-        const decipher = createDecipheriv("aes-256-gcm", key, iv);
-        decipher.setAAD(contextAad(context));
-        decipher.setAuthTag(tag);
-        const plaintext = Buffer.concat([
-          decipher.update(encrypted),
-          decipher.final(),
-        ]);
-        packed.fill(0);
-        if (plaintext.byteLength < 1 || plaintext.byteLength > MAX_PLAINTEXT_BYTES) {
-          plaintext.fill(0);
-          throw new BffCredentialProtectionError();
+        try {
+          const iv = packed.subarray(0, 12);
+          const tag = packed.subarray(12, 28);
+          const encrypted = packed.subarray(28);
+          const decipher = createDecipheriv("aes-256-gcm", key, iv);
+          decipher.setAAD(contextAad(context));
+          decipher.setAuthTag(tag);
+          const plaintext = Buffer.concat([
+            decipher.update(encrypted),
+            decipher.final(),
+          ]);
+          try {
+            if (plaintext.byteLength < 1 || plaintext.byteLength > MAX_PLAINTEXT_BYTES) {
+              throw new BffCredentialProtectionError();
+            }
+            return new Uint8Array(plaintext);
+          } finally {
+            plaintext.fill(0);
+          }
+        } finally {
+          packed.fill(0);
         }
-        const output = new Uint8Array(plaintext);
-        plaintext.fill(0);
-        return output;
       } catch {
         throw new BffCredentialProtectionError();
       }
