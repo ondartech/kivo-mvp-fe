@@ -223,3 +223,16 @@ Core Settings now validate the BFF workload profile at application startup when 
 The Redis SET NX EX operation is atomic on the active Redis primary and provides a single winner for concurrent claims sent to that authority. This is the multi-replica concurrency property covered by the new regression test. It does not, by itself, prove that an acknowledged write survives asynchronous Redis replication and primary failover. A failover that loses an unreplicated write could permit a replay after promotion. We must not describe this control as failover-durable exactly-once enforcement until the actual Redis topology, persistence, replication guarantees and failover behavior are certified. Production activation requires an explicit risk decision and failure testing; no Redis topology is assumed to exist yet.
 
 IAM-04-045 tests are authored for startup profile completeness, TLS Redis in production, valid/invalid key-ring shape, and a concurrent 32-caller replay race with exactly one winner. Tests remain NOT EXECUTED. No Redis infrastructure has been provisioned.
+
+
+### Replay HMAC-key rotation constraint
+
+The replay HMAC key is a single active secret in the current implementation. Changing it while workload JWTs signed under the old replay key remain valid would derive different Redis keys for the same jti and could reopen a replay window. Until versioned overlapping replay-key support exists, rotation must use a controlled BFF authentication drain:
+
+1. Disable BFF workload authentication at Core and stop issuing workload tokens.
+2. Confirm all BFF instances have stopped issuing requests and old workload tokens cannot be presented through an active route.
+3. Wait at least the configured maximum workload-token lifetime (900 seconds) plus the verifier's 30-second leeway: 930 seconds.
+4. Update BFF_WORKLOAD_REPLAY_HMAC_KEY in the approved secret store and restart/reload Core consistently.
+5. Re-enable workload authentication only after all Core replicas report the same configuration and Redis replay authority is healthy.
+
+This is a security maintenance window, not zero-downtime rotation. Do not rotate this key live under the current single-key implementation. A versioned replay-key ring with atomic multi-key claims would be a separate implementation increment.
