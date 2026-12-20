@@ -71,7 +71,7 @@ function makeHarness() {
       })),
     },
   };
-  return { dependencies, request, response, cookies, cookieWrites, headers, login, transaction };
+  return { dependencies, request, response, cookies, cookieWrites, headers, login };
 }
 
 describe("BFF server-side OAuth flow", () => {
