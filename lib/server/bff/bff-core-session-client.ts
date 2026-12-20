@@ -18,7 +18,7 @@ export type BffSessionWorkloadRole =
   | "bff.session.dispatch.admit"
   | "bff.session.refresh.claim"
   | "bff.session.refresh.release"
-  | "bff.auth.refresh";
+  | "auth.refresh.for_bff";
 
 /**
  * The platform-specific issuer is deliberately injected. Its implementation
