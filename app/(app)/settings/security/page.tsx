@@ -73,7 +73,7 @@ export default function SecuritySettingsPage() {
       setError(provider === "microsoft"
         ? "Microsoft account linking failed. Check your account and try again."
         : "Google account linking failed. Start the connection again.");
-    } else if (provider && (status === "expired" || status === "failed")) {
+    } else if (provider && status === "expired") {
       setError("The account-link request expired or was not completed. Start again.");
     }
 
