@@ -1,3 +1,4 @@
+import { createCipheriv, randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -35,6 +36,31 @@ describe("AES-256-GCM BFF OAuth transaction protector", () => {
     expect(await protector.open(sealed)).toEqual(transaction);
   });
 
+
+
+  it("continues to read existing v1 envelopes during the short cookie lifetime", async () => {
+    const iv = randomBytes(12);
+    const cipher = createCipheriv("aes-256-gcm", KEY, iv);
+    cipher.setAAD(Buffer.from(`ondar-bff-oauth-transaction:v1:${transaction.state}`, "utf8"));
+    const ciphertext = Buffer.concat([
+      cipher.update(JSON.stringify(transaction), "utf8"),
+      cipher.final(),
+    ]);
+    const legacyEnvelope = [
+      "v1",
+      KEY_ID,
+      transaction.state,
+      iv.toString("base64url"),
+      ciphertext.toString("base64url"),
+      cipher.getAuthTag().toString("base64url"),
+    ].join(".");
+    const protector = createAesGcmOAuthTransactionProtector({
+      activeKeyId: KEY_ID,
+      keys: new Map([[KEY_ID, KEY]]),
+    });
+
+    expect(await protector.open(legacyEnvelope)).toEqual(transaction);
+  });
 
   it("round-trips Google's signed state containing a dot", async () => {
     const protector = createAesGcmOAuthTransactionProtector({
