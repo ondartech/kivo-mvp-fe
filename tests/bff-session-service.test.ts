@@ -15,8 +15,10 @@ import {
   BffCredentialProtectionUnavailableError,
   BffSessionCreationOutcomeAmbiguousError,
   BffSessionStoreUnavailableError,
+  claimBffSessionRefresh,
   createBffSession,
   readBffCredentialPayload,
+  releaseBffSessionRefresh,
   replaceBffCredentialPayload,
   resolveBffSession,
   revokeBffSession,
@@ -182,6 +184,19 @@ function makeStore() {
     }),
   };
   return { store, getSaved: () => saved };
+}
+
+async function acquireRefresh(
+  handle: string,
+  deps: BffSessionDependencies,
+  expectedVersion = 1,
+): Promise<string> {
+  const attemptId = "11111111-1111-4111-8111-111111111111";
+  const claim = await claimBffSessionRefresh(handle, expectedVersion, attemptId, deps);
+  if (!claim || claim.status !== "ACQUIRED") {
+    throw new Error("Test setup could not acquire the refresh lease");
+  }
+  return attemptId;
 }
 
 function dependencies(
