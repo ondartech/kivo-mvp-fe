@@ -14,7 +14,12 @@ function required(name: string): string {
 function decodeKey(value: string, expectedBytes?: number): Uint8Array {
   if (!/^[A-Za-z0-9_-]+$/.test(value)) throw new Error("BFF runtime is not configured");
   const bytes = Buffer.from(value, "base64url");
-  if (bytes.length < (expectedBytes ?? 32) || bytes.length > 128 || (expectedBytes !== undefined && bytes.length !== expectedBytes)) {
+  if (
+    bytes.toString("base64url") !== value ||
+    bytes.length < (expectedBytes ?? 32) ||
+    bytes.length > 128 ||
+    (expectedBytes !== undefined && bytes.length !== expectedBytes)
+  ) {
     throw new Error("BFF runtime is not configured");
   }
   return new Uint8Array(bytes);
@@ -23,8 +28,15 @@ function decodeKey(value: string, expectedBytes?: number): Uint8Array {
 function keyRing(prefix: string): { activeKeyId: string; keys: ReadonlyMap<string, Uint8Array> } {
   const activeKeyId = required(prefix + "_ACTIVE_KEY_ID");
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(activeKeyId)) throw new Error("BFF runtime is not configured");
+  const previousKeyId = process.env[prefix + "_PREVIOUS_KEY_ID"];
+  if (
+    previousKeyId !== undefined &&
+    (!/^[A-Za-z0-9_-]{1,64}$/.test(previousKeyId) || previousKeyId === activeKeyId)
+  ) {
+    throw new Error("BFF runtime is not configured");
+  }
   const keys = new Map<string, Uint8Array>();
-  for (const id of [activeKeyId, process.env[prefix + "_PREVIOUS_KEY_ID"]].filter(
+  for (const id of [activeKeyId, previousKeyId].filter(
     (value): value is string => Boolean(value),
   )) {
     const encoded = required(prefix + "_KEY_" + id);
