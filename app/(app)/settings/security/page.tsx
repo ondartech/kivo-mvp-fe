@@ -12,7 +12,8 @@ import {
   listAuthMethods,
   startGoogleAccountLink,
   linkGoogleAccount,
-  linkMicrosoftAccount,
+  startMicrosoftAccountLink,
+  logout,
   unlinkGoogleAccount,
   unlinkMicrosoftAccount,
   type AuthMethod,
@@ -34,6 +35,8 @@ export default function SecuritySettingsPage() {
   const [googlePasswordRequired, setGooglePasswordRequired] = React.useState(false);
   const [notice, setNotice] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
+  const [freshAuthRequired, setFreshAuthRequired] = React.useState(false);
+  const [signOutBusy, setSignOutBusy] = React.useState(false);
 
   const refreshMethods = React.useCallback(async () => {
     const result = await listAuthMethods();
@@ -89,7 +92,7 @@ export default function SecuritySettingsPage() {
     try {
       const result = provider === "google"
         ? await startGoogleAccountLink()
-        : await linkMicrosoftAccount();
+        : await startMicrosoftAccountLink();
       const target = new URL(result.authorization_url, window.location.origin);
       if (target.protocol !== "https:" || !["accounts.google.com", "login.microsoftonline.com"].includes(target.hostname)) {
         throw new Error("The identity provider returned an invalid authorization destination.");
@@ -98,6 +101,7 @@ export default function SecuritySettingsPage() {
     } catch (cause) {
       const apiError = cause instanceof AuthApiError ? cause : null;
       if (apiError?.code === "FRESH_AUTH_REQUIRED") {
+        setFreshAuthRequired(true);
         setError("Microsoft requires a recent sign-in. Sign out, then sign back in with your password or another linked method before retrying.");
       } else {
         setError(cause instanceof Error ? cause.message : `Could not start ${providerLabel(provider)} linking.`);
@@ -170,6 +174,23 @@ export default function SecuritySettingsPage() {
 
       {notice && <p className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900" role="status">{notice}</p>}
       {error && <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800" role="alert">{error}</p>}
+      {freshAuthRequired && (
+        <div className="flex flex-wrap items-center gap-3 rounded-md border p-3">
+          <p className="text-sm">A fresh Ondar session is required before Microsoft can be connected.</p>
+          <Button type="button" variant="outline" size="sm" loading={signOutBusy} onClick={async () => {
+            setSignOutBusy(true);
+            try {
+              await logout();
+              window.location.assign("/login");
+            } catch {
+              setError("Could not sign out securely. Please retry.");
+              setSignOutBusy(false);
+            }
+          }}>
+            Sign out and sign in again
+          </Button>
+        </div>
+      )}
 
       <Card>
         <CardContent className="space-y-4 p-5">
