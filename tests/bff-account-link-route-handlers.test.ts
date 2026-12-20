@@ -137,7 +137,7 @@ describe("BFF account-link route handlers", () => {
       codeVerifier: VERIFIER,
     });
     expect(sessions.createSession).not.toHaveBeenCalled();
-    expect(response.headers.get("location")).toContain("status=linked");
+    expect(response.headers.get("location")).toContain("/app/settings/security?account_link=microsoft&status=linked");
   });
 
   it("completes Google linking only with password re-authentication and the bound callback transaction", async () => {
