@@ -98,7 +98,7 @@ export default function SecuritySettingsPage() {
     } catch (cause) {
       const apiError = cause instanceof AuthApiError ? cause : null;
       if (apiError?.code === "FRESH_AUTH_REQUIRED") {
-        setError("Microsoft requires a recent sign-in. Sign out, sign back in, then retry linking.");
+        setError("Microsoft requires a recent sign-in. Sign out, then sign back in with your password or another linked method before retrying.");
       } else {
         setError(cause instanceof Error ? cause.message : `Could not start ${providerLabel(provider)} linking.`);
       }
@@ -117,8 +117,10 @@ export default function SecuritySettingsPage() {
       setGoogleState(null);
       setGooglePasswordRequired(false);
       setNotice("Google account linked successfully.");
-      await refreshMethods();
       router.replace("/app/settings/security?account_link=google&status=linked");
+      try { await refreshMethods(); } catch {
+        setError("Google was linked, but the sign-in method list could not refresh. Reload this page to confirm.");
+      }
     } catch (cause) {
       const apiError = cause instanceof AuthApiError ? cause : null;
       if (apiError?.code === "INVALID_CREDENTIALS") {
@@ -144,8 +146,10 @@ export default function SecuritySettingsPage() {
     try {
       if (provider === "google") await unlinkGoogleAccount();
       else await unlinkMicrosoftAccount();
-      await refreshMethods();
       setNotice(`${label} sign-in method disconnected.`);
+      try { await refreshMethods(); } catch {
+        setError(`${label} was disconnected, but the sign-in method list could not refresh. Reload this page to confirm.`);
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : `Could not disconnect ${label}.`);
     } finally {
