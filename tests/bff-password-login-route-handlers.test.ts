@@ -32,12 +32,13 @@ describe("BFF password login route", () => {
       });
       return { sessionId: "session-1", absoluteExpiresAt: new Date(Date.now() + 3600000).toISOString() };
     });
-    const core = { login: vi.fn(async input => {
+    const core = { login: vi.fn(async (input: { loginProof: string | null }) => {
       expect(input.loginProof).toBe("p".repeat(32));
       return { status: 200, result: LOGIN };
     }) };
     const handlers = createBffPasswordLoginRouteHandlers({
       core,
+      cleanup: { logout: vi.fn() },
       sessions: { createSession } as unknown as BffRuntime,
       allowedOrigins: [ORIGIN],
     });
@@ -60,6 +61,7 @@ describe("BFF password login route", () => {
     const core = { login: vi.fn() };
     const handlers = createBffPasswordLoginRouteHandlers({
       core: core as never,
+      cleanup: { logout: vi.fn() },
       sessions: {} as BffRuntime,
       allowedOrigins: [ORIGIN],
     });
@@ -84,6 +86,25 @@ describe("BFF password login route", () => {
     expect(await response.json()).toEqual({
       error: { code: "LOGIN_CHALLENGE_REQUIRED", message: "Complete verification." },
     });
+  });
+
+
+  it("attempts Core credential cleanup when durable BFF session creation fails", async () => {
+    const logout = vi.fn().mockResolvedValue(undefined);
+    const core = { login: vi.fn(async () => ({ status: 200, result: LOGIN })) };
+    const handlers = createBffPasswordLoginRouteHandlers({
+      core,
+      cleanup: { logout },
+      sessions: { createSession: vi.fn().mockRejectedValue(new Error("store unavailable")) } as unknown as BffRuntime,
+      allowedOrigins: [ORIGIN],
+    });
+    const response = await handlers.login(request());
+    expect(response.status).toBe(503);
+    expect(logout).toHaveBeenCalledWith({
+      accessToken: LOGIN.access_token,
+      refreshToken: LOGIN.refresh_token,
+    });
+    expect(await response.text()).not.toContain("access-secret");
   });
 
   it("rejects malformed input without dispatching to Core", async () => {
