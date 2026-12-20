@@ -105,6 +105,26 @@ describe("BFF account-link Core client", () => {
     });
   });
 
+
+  it("rejects malformed content-length and non-JSON Core responses", async () => {
+    const malformed = new Response(JSON.stringify(startPayload), {
+      status: 200,
+      headers: { "Content-Type": "application/json", "Content-Length": "not-a-number" },
+    });
+    const mock = mockFetch(malformed);
+    const client = createBffAccountLinkCoreClient({ baseUrl: BASE_URL, fetch: mock.fetch });
+    await expect(client.startGoogleLink(REDIRECT)).rejects.toBeInstanceOf(BffAccountLinkCoreClientError);
+    expect(mock.fetch).toHaveBeenCalledTimes(1);
+
+    const nonJson = new Response(JSON.stringify(startPayload), {
+      status: 200,
+      headers: { "Content-Type": "text/plain" },
+    });
+    const second = mockFetch(nonJson);
+    const secondClient = createBffAccountLinkCoreClient({ baseUrl: BASE_URL, fetch: second.fetch });
+    await expect(secondClient.startGoogleLink(REDIRECT)).rejects.toBeInstanceOf(BffAccountLinkCoreClientError);
+  });
+
   it("does not retry ambiguous Core operations", async () => {
     const mock = mockFetch(new Response("unavailable", { status: 503 }));
     const client = createBffAccountLinkCoreClient({ baseUrl: BASE_URL, fetch: mock.fetch });
