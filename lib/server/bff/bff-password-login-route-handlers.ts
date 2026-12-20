@@ -4,9 +4,10 @@ import type { BffRuntime } from "@/lib/server/bff/runtime";
 import type { BffRouteRequest, BffRouteResponse } from "@/lib/server/bff/session-route-boundary";
 
 export type BffPasswordLoginCore = {
-  login(input: { email: string; password: string; loginProof: string | null }): Promise<{
+  login(input: { email: string; password: string; loginProof: string | null; trustedLoginCookie: string | null }): Promise<{
     status: number;
     result?: BffOAuthLoginResult;
+    trustedLoginCookie?: string | null;
     error?: { code?: string; message?: string; retryAfter?: string | null };
   }>;
 };
@@ -37,6 +38,11 @@ function cookies(request: Request) {
     writes.push({ name, value, options });
   }}};
   return { req, res, writes };
+}
+
+function adapterCookieValue(request: Request, name: string): string | null {
+  const values = cookies(request).req.cookies.get(name)?.value;
+  return values ?? null;
 }
 
 function safeError(status: number, code: string, message: string, retryAfter?: string | null): Response {
@@ -112,7 +118,13 @@ export function createBffPasswordLoginRouteHandlers(options: {
       }
       let outcome: Awaited<ReturnType<BffPasswordLoginCore["login"]>>;
       try {
-        outcome = await options.core.login({ email: input.email, password: input.password, loginProof: proof });
+        const trustedCookie = adapterCookieValue(request, "__Host-ondar-auth-res");
+        outcome = await options.core.login({
+          email: input.email,
+          password: input.password,
+          loginProof: proof,
+          trustedLoginCookie: trustedCookie && /^[A-Za-z0-9._~-]{32,2048}$/.test(trustedCookie) ? trustedCookie : null,
+        });
       } catch {
         return safeError(503, "AUTH_SERVICE_UNAVAILABLE", "Sign-in is temporarily unavailable.");
       }
@@ -150,6 +162,11 @@ export function createBffPasswordLoginRouteHandlers(options: {
         payload?.fill(0);
       }
 
+      if (outcome.trustedLoginCookie && /^[A-Za-z0-9._~-]{32,2048}$/.test(outcome.trustedLoginCookie)) {
+        adapter.res.cookies.set("__Host-ondar-auth-res", outcome.trustedLoginCookie, {
+          httpOnly: true, secure: true, sameSite: "lax", path: "/", maxAge: 604_800,
+        });
+      }
       const headers = new Headers({
         "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
         "Pragma": "no-cache",
