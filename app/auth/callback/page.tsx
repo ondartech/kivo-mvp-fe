@@ -4,7 +4,7 @@ import { Card, CardContent } from "@/components/ui/card";
 
 /**
  * Retired browser-side OAuth callback. The registered provider callback must
- * target the server route /api/auth/callback/{provider}; this page deliberately
+ * target the server route /api/bff/oauth/{provider}/callback; this page deliberately
  * does not read authorization codes, PKCE verifiers or persist Core tokens.
  */
 export default function OAuthCallbackPage() {
