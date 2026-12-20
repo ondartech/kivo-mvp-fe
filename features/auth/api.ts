@@ -130,11 +130,20 @@ export async function loginWithPassword(input: {
 }): Promise<LoginRes> {
   const headers = new Headers({ "Content-Type": "application/json" });
   if (input.loginProof) headers.set("X-Ondar-Login-Proof", input.loginProof);
-  const response = await fetchWithBff("/api/bff/auth/login", {
-    method: "POST",
-    headers,
-    body: JSON.stringify({ email: input.email, password: input.password }),
-  });
+  let response: Response;
+  try {
+    response = await fetch("/api/bff/auth/login", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ email: input.email, password: input.password }),
+      credentials: "same-origin",
+      mode: "same-origin",
+      redirect: "error",
+      cache: "no-store",
+    });
+  } catch {
+    throw new AuthApiError("Sign-in is temporarily unavailable", 503, "AUTH_SERVICE_UNAVAILABLE");
+  }
   if (!response.ok) throw await parseAuthError(response, "Sign in failed");
   return response.json() as Promise<LoginRes>;
 }
