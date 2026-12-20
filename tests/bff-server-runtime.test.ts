@@ -38,6 +38,8 @@ describe("BFF server runtime composition", () => {
     expect(typeof runtime.oauth.start).toBe("function");
     expect(typeof runtime.oauth.callback).toBe("function");
     expect(typeof runtime.proxy.csrf).toBe("function");
+    expect(typeof runtime.auth.refresh).toBe("function");
+    expect(typeof runtime.auth.logout).toBe("function");
     expect(typeof runtime.proxy.handle).toBe("function");
   });
 
