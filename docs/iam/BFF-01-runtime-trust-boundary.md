@@ -21,7 +21,7 @@ No process-local, filesystem, browser-storage or in-memory fallback may replace 
 
 ## 2. Workload authentication contract
 
-The current Core workload verifier uses a pinned RSA public key and validates:
+Core workload verification supports a bounded, explicitly configured RSA public-key ring selected by JOSE kid, while retaining a legacy single-pinned-key/no-kid compatibility profile. It validates:
 
 - exact configured iss, aud and sub;
 - token_use=bff_workload_access;
@@ -49,11 +49,11 @@ Each operation must request only its own role. Do not issue a broad role bundle 
 
 ### 2.1 Current limitations requiring closure
 
-The current implementation is a single pinned-key profile. It does not yet provide a key identifier or an overlapping accepted-key set for zero-downtime key rotation. Rotation therefore requires coordinated configuration and deployment unless a key-ring contract is implemented.
+Core accepts BFF_WORKLOAD_PUBLIC_KEYS_JSON, a JSON object mapping one to eight key IDs ([A-Za-z0-9._-], 1–64 characters) to RSA public PEMs. In ring mode a known kid is mandatory. Missing/unknown IDs, malformed JSON/entries, duplicate IDs, invalid or undersized keys, oversized rings, and simultaneous ring plus legacy-key configuration fail closed. The frontend workload signer can emit a validated configured keyId. Keep active and retiring IDs in the Core ring during rotation; the signer emits only the active ID. Retire the old ID only after old signers and in-flight tokens are drained. Remote JWKS discovery remains intentionally absent.
 
 The current workload JWT has no jti replay identifier and Core does not maintain a replay ledger. Short lifetime, TLS and workload private-key custody reduce exposure but do not provide one-time-token semantics. This is an explicit residual risk, not a claim of replay prevention.
 
-Remote JWKS discovery is intentionally absent. Do not add implicit network key discovery. If a key ring is introduced, it must be a bounded, explicitly configured set of public keys with deterministic kid selection and an overlap/retirement procedure.
+Remote JWKS discovery is intentionally absent. Do not add implicit network key discovery. Key-ring configuration and code are now present in the stacked Core and frontend PRs; runtime provisioning and operational rotation/retirement certification remain outstanding.
 
 ## 3. Runtime identity and private-key custody
 
@@ -169,7 +169,8 @@ BFF-01 is not production-ready until all of the following are evidenced:
 This document records the architecture contract and known gaps; it does not claim deployment or certification.
 
 - Frontend BFF-06 source: account-link API handlers, browser API methods and settings UI are present on the open draft branch.
-- Core workload authentication and endpoint-scoped role dependencies: source present in stacked open draft PRs.
+- Core workload authentication, bounded kid-selected key ring and endpoint-scoped role dependencies: source present in stacked open draft PRs.
+- Frontend workload token provider supports validated keyId emission; runtime key provisioning and rotation are not yet operationally certified.
 - Core BFF session service and PostgreSQL repository: source present in stacked open draft PRs.
 - Alembic migration for BFF session/admission tables: not present in the reviewed branch.
 - Production key provisioning, hosting, ingress/egress, provider registration and Azure setup: not performed.
