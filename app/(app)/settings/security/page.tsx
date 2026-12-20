@@ -94,7 +94,21 @@ export default function SecuritySettingsPage() {
         ? await startGoogleAccountLink()
         : await startMicrosoftAccountLink();
       const target = new URL(result.authorization_url, window.location.origin);
-      if (target.protocol !== "https:" || !["accounts.google.com", "login.microsoftonline.com"].includes(target.hostname)) {
+      const expectedHost = provider === "google"
+        ? "accounts.google.com"
+        : "login.microsoftonline.com";
+      const expectedPath = provider === "google"
+        ? "/o/oauth2/v2/auth"
+        : "/common/oauth2/v2.0/authorize";
+      if (
+        target.protocol !== "https:" ||
+        target.hostname !== expectedHost ||
+        target.port ||
+        target.username ||
+        target.password ||
+        target.pathname !== expectedPath ||
+        target.hash
+      ) {
         throw new Error("The identity provider returned an invalid authorization destination.");
       }
       window.location.assign(target.toString());
