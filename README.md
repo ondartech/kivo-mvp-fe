@@ -125,11 +125,12 @@ Mounted endpoints:
 - `POST /api/bff/account-link/{google|microsoft}/start`
 - `GET /api/bff/account-link/{google|microsoft}/callback`
 - `POST /api/bff/account-link/google/complete` (password re-authentication; OAuth code and PKCE verifier remain in the protected server transaction)
+- `/app/settings/security` (connected sign-in methods, Google password confirmation and provider disconnection controls)
 
 `BFF_ALLOWED_ORIGINS` is an exact-origin allowlist. Tenant vanity origins are
 not implicitly trusted; if browser BFF requests are served from tenant hosts,
 their origin policy must be explicitly designed and validated before those
-hosts are enabled. Google account linking completes only after the user re-enters their password on the authenticated application surface. Microsoft account linking completes in the server callback. Both flows retain and bind to the existing BFF session; neither callback creates a new login session. This source change does not provision keys, configure identity providers/Core redirect URIs or workload trust, or certify the runtime.
+hosts are enabled. Google account linking completes only after the user re-enters their password on the authenticated application surface. Microsoft account linking completes in the server callback. Both provider callbacks return to `/app/settings/security`; the application menu links to this security surface. Both flows retain and bind to the existing BFF session; neither callback creates a new login session. This source change does not provision keys, configure identity providers/Core redirect URIs or workload trust, or certify the runtime.
 
 ## Validation
 
