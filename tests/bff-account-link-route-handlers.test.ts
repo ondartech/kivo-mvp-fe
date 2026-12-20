@@ -76,11 +76,20 @@ function handlers(overrides: {
       url.searchParams.set("scope", "openid email profile");
       return { authorization_url: url.toString(), state: STATE, code_verifier: VERIFIER };
     }),
-    startMicrosoftLink: vi.fn(async () => ({
-      authorization_url: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
-      state: STATE,
-      code_verifier: VERIFIER,
-    })),
+    startMicrosoftLink: vi.fn(async () => {
+      const challenge = createHash("sha256").update(VERIFIER).digest("base64url");
+      const url = new URL("https://login.microsoftonline.com/common/oauth2/v2.0/authorize");
+      url.searchParams.set("client_id", "microsoft-client-id");
+      url.searchParams.set("response_type", "code");
+      url.searchParams.set("response_mode", "query");
+      url.searchParams.set("redirect_uri", REDIRECTS.microsoft);
+      url.searchParams.set("scope", "openid profile email");
+      url.searchParams.set("state", STATE);
+      url.searchParams.set("nonce", "n".repeat(40));
+      url.searchParams.set("code_challenge", challenge);
+      url.searchParams.set("code_challenge_method", "S256");
+      return { authorization_url: url.toString(), state: STATE, code_verifier: VERIFIER };
+    }),
     completeGoogleLink: vi.fn(async () => ({ message: "Google account linked" })),
     completeMicrosoftLink: vi.fn(async () => ({ message: "Microsoft account linked" })),
     ...overrides.core,
@@ -118,6 +127,24 @@ describe("BFF account-link route handlers", () => {
     }));
     expect(response.headers.get("set-cookie")).toContain(BFF_OAUTH_COOKIE_PREFIX + STATE);
     expect(await response.json()).toHaveProperty("authorization_url");
+  });
+
+
+  it("starts Microsoft linking with Core's authenticated link transaction", async () => {
+    const { result, core, protector } = handlers();
+    const response = await result.start(new Request("https://app.getondar.com/api/bff/account-link/microsoft/start", {
+      method: "POST",
+      headers: csrfHeaders(),
+    }), "microsoft");
+    expect(response.status).toBe(200);
+    expect(core.startMicrosoftLink).toHaveBeenCalledWith(ACCESS_TOKEN);
+    expect(protector.seal).toHaveBeenCalledWith(expect.objectContaining({
+      provider: "microsoft",
+      purpose: "ACCOUNT_LINK",
+      bffSessionId: SESSION_ID,
+      credentialVersion: 4,
+      state: STATE,
+    }));
   });
 
   it("completes Microsoft callback against the existing BFF session", async () => {
