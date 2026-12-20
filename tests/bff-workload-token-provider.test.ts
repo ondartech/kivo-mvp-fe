@@ -142,8 +142,6 @@ describe("provider-neutral BFF workload token provider", () => {
       BffWorkloadTokenIssuanceError,
     );
   });
-});
-
 
   it("includes the configured verification key ID in the JOSE header", async () => {
     const provider = createBffWorkloadTokenProvider({
@@ -173,3 +171,4 @@ describe("provider-neutral BFF workload token provider", () => {
       signer: { sign: async () => new Uint8Array(256).fill(1) },
     })).toThrow(BffWorkloadTokenIssuanceError);
   });
+});
