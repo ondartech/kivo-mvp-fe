@@ -77,6 +77,7 @@ describe("BFF password login route", () => {
     })) };
     const handlers = createBffPasswordLoginRouteHandlers({
       core,
+      cleanup: { logout: vi.fn() },
       sessions: {} as BffRuntime,
       allowedOrigins: [ORIGIN],
     });
@@ -111,6 +112,7 @@ describe("BFF password login route", () => {
     const core = { login: vi.fn() };
     const handlers = createBffPasswordLoginRouteHandlers({
       core: core as never,
+      cleanup: { logout: vi.fn() },
       sessions: {} as BffRuntime,
       allowedOrigins: [ORIGIN],
     });
