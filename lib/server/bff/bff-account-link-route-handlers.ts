@@ -329,22 +329,17 @@ export function createBffAccountLinkRouteHandlers(options: {
       finally { bytes.fill(0); for (const chunk of chunks) chunk.fill(0); }
     } catch { return jsonError(400, "INVALID_REQUEST"); }
     if (!body || typeof body !== "object" || Array.isArray(body) ||
-        Object.keys(body as object).length !== 1 ||
+        Object.keys(body as object).length !== 2 ||
         typeof (body as Record<string, unknown>).password !== "string" ||
+        typeof (body as Record<string, unknown>).state !== "string" ||
+        !stateValid((body as Record<string, string>).state) ||
         ((body as Record<string, unknown>).password as string).length < 8 ||
         ((body as Record<string, unknown>).password as string).length > 128) return jsonError(400, "INVALID_REQUEST");
     const adapter = adapters(request);
     const active = await current(request, adapter, true);
     if (!active) return jsonError(401, "SESSION_OR_CSRF_INVALID");
     if (active.credentials.accessTokenExpiresAt <= now()) return jsonError(401, "AUTHENTICATION_EXPIRED");
-    const state = (() => {
-      try {
-        const url = new URL(request.url);
-        const values = url.searchParams.getAll("state");
-        return values.length === 1 && stateValid(values[0]) ? values[0] : null;
-      } catch { return null; }
-    })();
-    if (!state) return jsonError(400, "LINK_TRANSACTION_INVALID");
+    const state = (body as Record<string, string>).state;
     const name = cookieName(state);
     const sealed = adapter.cookie(name);
     if (!sealed) return jsonError(400, "LINK_TRANSACTION_INVALID");
