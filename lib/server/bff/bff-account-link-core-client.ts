@@ -30,9 +30,13 @@ type Options = { baseUrl: string; fetch?: FetchLike; timeoutMs?: number };
 const MAX_RESPONSE_BYTES = 32 * 1024;
 
 export class BffAccountLinkCoreClientError extends Error {
-  constructor() {
+  readonly status: number;
+  readonly code: string;
+  constructor(status = 503, code = "ACCOUNT_LINK_UNAVAILABLE") {
     super("Core account-link operation is temporarily unavailable");
     this.name = "BffAccountLinkCoreClientError";
+    this.status = status >= 400 && status <= 599 ? status : 503;
+    this.code = /^[A-Z0-9_]{1,96}$/.test(code) ? code : "ACCOUNT_LINK_UNAVAILABLE";
   }
 }
 
@@ -51,6 +55,27 @@ function baseUrl(value: string): URL {
   }
   url.pathname = "";
   return url;
+}
+
+async function readError(response: Response): Promise<BffAccountLinkCoreClientError> {
+  try {
+    const payload = await readJson(response);
+    if (payload && typeof payload === "object" && !Array.isArray(payload)) {
+      const root = payload as Record<string, unknown>;
+      const detail = root.detail && typeof root.detail === "object" && !Array.isArray(root.detail)
+        ? root.detail as Record<string, unknown>
+        : root.error && typeof root.error === "object" && !Array.isArray(root.error)
+          ? root.error as Record<string, unknown>
+          : {};
+      const code = typeof detail.code === "string" && /^[A-Z0-9_]{1,96}$/.test(detail.code)
+        ? detail.code : "ACCOUNT_LINK_UNAVAILABLE";
+      return new BffAccountLinkCoreClientError(response.status, code);
+    }
+  } catch {
+    // Error bodies are bounded and parsed only for a safe machine code.
+  }
+  try { await response.body?.cancel(); } catch { /* no retry */ }
+  return new BffAccountLinkCoreClientError(response.status);
 }
 
 async function readJson(response: Response): Promise<unknown> {
@@ -138,10 +163,7 @@ export function createBffAccountLinkCoreClient(options: Options): BffAccountLink
     } catch {
       throw new BffAccountLinkCoreClientError();
     }
-    if (!response.ok) {
-      try { await response.body?.cancel(); } catch { /* no retry */ }
-      throw new BffAccountLinkCoreClientError();
-    }
+    if (!response.ok) throw await readError(response);
     return readJson(response);
   }
 
