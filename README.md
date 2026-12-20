@@ -99,7 +99,8 @@ server-only composition cannot be created.
 Required runtime inputs:
 
 - `BFF_CORE_BASE_URL`: HTTPS Core API origin (localhost HTTP is permitted only for local development).
-- `BFF_GOOGLE_CALLBACK_URI` and `BFF_MICROSOFT_CALLBACK_URI`: exact HTTPS callback URLs registered with the identity providers and Core. The route paths are `/api/bff/oauth/google/callback` and `/api/bff/oauth/microsoft/callback`.
+- `BFF_GOOGLE_CALLBACK_URI` and `BFF_MICROSOFT_CALLBACK_URI`: exact HTTPS sign-in callback URLs registered with the identity providers and Core. The route paths are `/api/bff/oauth/google/callback` and `/api/bff/oauth/microsoft/callback`.
+- `BFF_GOOGLE_LINK_CALLBACK_URI` and `BFF_MICROSOFT_LINK_CALLBACK_URI`: separate exact HTTPS account-link callback URLs registered with the identity providers. The route paths are `/api/bff/account-link/google/callback` and `/api/bff/account-link/microsoft/callback`. The Microsoft value must also exactly match Core `MICROSOFT_REDIRECT_URI`; Google link initiation passes its value to Core as `redirect_uri`.
 - `BFF_ALLOWED_ORIGINS`: comma-separated exact browser origins, with no spaces or trailing slash (for example, `https://app.getondar.com`). Each origin is validated; wildcard origins are not accepted.
 - `BFF_SESSION_LOOKUP_KEY` and `BFF_CSRF_KEY`: independently generated, canonical base64url-encoded random 32-byte keys.
 - `BFF_CREDENTIAL_ENCRYPTION_ACTIVE_KEY_ID`, `BFF_CREDENTIAL_ENCRYPTION_KEY_<id>`, and optionally `BFF_CREDENTIAL_ENCRYPTION_PREVIOUS_KEY_ID` plus its corresponding key.
@@ -121,12 +122,14 @@ Mounted endpoints:
 - `POST /api/bff/auth/logout`
 - `POST /api/bff/oauth/{google|microsoft}/start`
 - `GET /api/bff/oauth/{google|microsoft}/callback`
+- `POST /api/bff/account-link/{google|microsoft}/start`
+- `GET /api/bff/account-link/{google|microsoft}/callback`
+- `POST /api/bff/account-link/google/complete` (password re-authentication; OAuth code and PKCE verifier remain in the protected server transaction)
 
 `BFF_ALLOWED_ORIGINS` is an exact-origin allowlist. Tenant vanity origins are
 not implicitly trusted; if browser BFF requests are served from tenant hosts,
 their origin policy must be explicitly designed and validated before those
-hosts are enabled. This source change does not provision keys, configure
-identity providers/Core workload trust, or certify the runtime.
+hosts are enabled. Google account linking completes only after the user re-enters their password on the authenticated application surface. Microsoft account linking completes in the server callback. Both flows retain and bind to the existing BFF session; neither callback creates a new login session. This source change does not provision keys, configure identity providers/Core redirect URIs or workload trust, or certify the runtime.
 
 ## Validation
 
