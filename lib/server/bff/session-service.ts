@@ -7,6 +7,7 @@ import {
   digestBffSessionHandle,
   type BffCredentialEnvelope,
   type BffCredentialProtector,
+  type BffRefreshClaimResult,
   type BffSessionRecord,
   type BffSessionStore,
 } from "@/lib/server/bff/session-contract";
@@ -387,6 +388,7 @@ async function invalidateAfterCredentialReplacementFailure(
 
 export async function replaceBffCredentialPayload(
   handle: string | null | undefined,
+  refreshAttemptId: string,
   credentialPayload: Uint8Array,
   dependencies: BffSessionDependencies,
 ): Promise<boolean> {
@@ -425,6 +427,7 @@ export async function replaceBffCredentialPayload(
     replaced = await dependencies.store.replaceCredentials({
       sessionId: record.sessionId,
       expectedVersion: record.version,
+      refreshAttemptId,
       credentialEnvelope,
       idleTtlSeconds: getIdleTtl(dependencies),
     });
@@ -456,6 +459,49 @@ export async function replaceBffCredentialPayload(
   }
 
   return false;
+}
+
+export async function claimBffSessionRefresh(
+  handle: string | null | undefined,
+  expectedVersion: number,
+  attemptId: string,
+  dependencies: BffSessionDependencies,
+): Promise<BffRefreshClaimResult | null> {
+  const record = await resolveBffSession(handle, dependencies);
+  if (!record) return null;
+  if (record.version !== expectedVersion) {
+    return { status: "STALE", leaseExpiresAt: null };
+  }
+
+  try {
+    return await dependencies.store.claimRefresh(
+      record.sessionId,
+      record.version,
+      attemptId,
+    );
+  } catch {
+    throw new BffSessionStoreUnavailableError();
+  }
+}
+
+export async function releaseBffSessionRefresh(
+  handle: string | null | undefined,
+  expectedVersion: number,
+  attemptId: string,
+  dependencies: BffSessionDependencies,
+): Promise<boolean> {
+  const record = await resolveBffSession(handle, dependencies);
+  if (!record || record.version !== expectedVersion) return false;
+
+  try {
+    return await dependencies.store.releaseRefresh(
+      record.sessionId,
+      record.version,
+      attemptId,
+    );
+  } catch {
+    throw new BffSessionStoreUnavailableError();
+  }
 }
 
 export async function touchBffSession(
