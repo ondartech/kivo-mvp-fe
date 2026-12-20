@@ -122,7 +122,23 @@ export async function exchangeMicrosoftCode(_params: {
   return exchangeOAuthCode(null, "");
 }
 
-export async function listAuthMethods(): Promise<{ methods: AuthMethod[] }> {
+
+export async function loginWithPassword(input: {
+  email: string;
+  password: string;
+  loginProof?: string | null;
+}): Promise<LoginRes> {
+  const headers = new Headers({ "Content-Type": "application/json" });
+  if (input.loginProof) headers.set("X-Ondar-Login-Proof", input.loginProof);
+  const response = await fetchWithBff("/api/bff/auth/login", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ email: input.email, password: input.password }),
+  });
+  if (!response.ok) throw await parseAuthError(response, "Sign in failed");
+  return response.json() as Promise<LoginRes>;
+}
+\nexport async function listAuthMethods(): Promise<{ methods: AuthMethod[] }> {
   return requestBffJson<{ methods: AuthMethod[] }>(
     "/api/bff/core/auth/methods",
     { method: "GET" },
