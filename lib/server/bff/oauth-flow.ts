@@ -243,8 +243,8 @@ function validateAuthorizationUrl(
     redirectUris[0] !== redirectUri ||
     responseTypes.length !== 1 ||
     responseTypes[0] !== "code" ||
-    nonces.length !== 1 ||
-    !/^[A-Za-z0-9._~-]{32,128}$/.test(nonces[0] ?? "") ||
+    (provider === "microsoft" && (nonces.length !== 1 || !/^[A-Za-z0-9._~-]{32,128}$/.test(nonces[0] ?? ""))) ||
+    (provider === "google" && nonces.length !== 0) ||
     clientIds.length !== 1 ||
     !clientIds[0] ||
     clientIds[0].length > 512 ||
