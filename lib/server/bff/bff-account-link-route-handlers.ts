@@ -4,7 +4,6 @@ import {
 } from "@/lib/server/bff/csrf-protection";
 import { parseBffCredentialPayload } from "@/lib/server/bff/credential-payload";
 import { BFF_OAUTH_TRANSACTION_TTL_SECONDS, BFF_OAUTH_COOKIE_PREFIX, type BffOAuthProvider, type BffOAuthTransaction, type BffOAuthTransactionProtector } from "@/lib/server/bff/oauth-flow";
-import { BFF_SESSION_COOKIE_NAME } from "@/lib/server/bff/session-contract";
 import type { BffRuntime } from "@/lib/server/bff/runtime";
 import type { BffAccountLinkCoreClient } from "@/lib/server/bff/bff-account-link-core-client";
 import type { BffRouteRequest, BffRouteResponse } from "@/lib/server/bff/session-route-boundary";
@@ -166,7 +165,7 @@ export function createBffAccountLinkRouteHandlers(options: {
       adapter.routeResponse.cookies.set(cookieName(started.state), sealed, {
         ...COOKIE_OPTIONS, maxAge: BFF_OAUTH_TRANSACTION_TTL_SECONDS,
       });
-      return adapter.commit(302, undefined, authorization);
+      return adapter.commit(200, { authorization_url: authorization.toString() });
     } catch { return adapter.commit(503, { detail: { code: "OAUTH_START_FAILED", message: "Account linking is temporarily unavailable." } }); }
   }
 
@@ -206,6 +205,7 @@ export function createBffAccountLinkRouteHandlers(options: {
       const protectedPending = await options.transactionProtector.seal(pending);
       adapter.routeResponse.cookies.set(name, protectedPending, { ...COOKIE_OPTIONS, maxAge: Math.max(1, decoded.expiresAt - timestamp) });
       const destination = new URL("/app/dashboard?account_link=google&status=password_required", expected.origin);
+      destination.searchParams.set("state", state);
       return adapter.commit(303, undefined, destination);
     }
 
@@ -242,18 +242,24 @@ export function createBffAccountLinkRouteHandlers(options: {
     const adapter = adapters(request);
     const active = await current(request, adapter, true);
     if (!active) return jsonError(401, "SESSION_OR_CSRF_INVALID");
-    const prefix = BFF_OAUTH_COOKIE_PREFIX;
-    const entries = [...parseCookies(request.headers.get("cookie")).entries()]
-      .filter(([key, value]) => key.startsWith(prefix) && typeof value === "string");
-    if (entries.length !== 1) return jsonError(400, "LINK_TRANSACTION_INVALID");
-    const [name, sealed] = entries[0] as [string, string];
+    const state = (() => {
+      try {
+        const url = new URL(request.url);
+        const values = url.searchParams.getAll("state");
+        return values.length === 1 && stateValid(values[0]) ? values[0] : null;
+      } catch { return null; }
+    })();
+    if (!state) return jsonError(400, "LINK_TRANSACTION_INVALID");
+    const name = cookieName(state);
+    const sealed = adapter.cookie(name);
+    if (!sealed) return jsonError(400, "LINK_TRANSACTION_INVALID");
     let decoded: unknown;
     try { decoded = await options.transactionProtector.open(sealed); } catch { decoded = null; }
     const timestamp = Math.floor(now() / 1000);
     if (!transactionValid(decoded, "google", active.session.sessionId, active.session.version, timestamp) ||
         typeof decoded.authorizationCode !== "string" || decoded.authorizationCode.length < 1 ||
-        decoded.authorizationCode.length > 4096 || decoded.callbackReceivedAt !== timestamp &&
-        (typeof decoded.callbackReceivedAt !== "number" || timestamp - decoded.callbackReceivedAt > 300)) {
+        decoded.authorizationCode.length > 4096 || typeof decoded.callbackReceivedAt !== "number" ||
+        decoded.callbackReceivedAt > timestamp || timestamp - decoded.callbackReceivedAt > 300) {
       adapter.routeResponse.cookies.set(name, "", { ...COOKIE_OPTIONS, maxAge: 0 });
       return adapter.commit(400, { detail: { code: "LINK_TRANSACTION_INVALID", message: "Start account linking again." } });
     }
