@@ -129,7 +129,7 @@ export function createBffAccountLinkRouteHandlers(options: {
     if (!payload) return null;
     try {
       const credentials = parseBffCredentialPayload(payload);
-      if (!credentials || credentials.accessTokenExpiresAt <= now()) return null;
+      if (!credentials) return null;
       return { session, credentials };
     } finally { payload.fill(0); }
   }
@@ -143,6 +143,7 @@ export function createBffAccountLinkRouteHandlers(options: {
     try {
       const active = await current(request, adapter, true);
       if (!active) return jsonError(401, "SESSION_OR_CSRF_INVALID");
+      if (active.credentials.accessTokenExpiresAt <= now()) return jsonError(401, "AUTHENTICATION_EXPIRED");
       const redirectUri = callbackUrl(options.callbackUris[providerValue]).toString();
       const started = providerValue === "google"
         ? await options.core.startGoogleLink(redirectUri)
@@ -205,7 +206,7 @@ export function createBffAccountLinkRouteHandlers(options: {
     const name = cookieName(state);
     const sealed = adapter.cookie(name);
     const active = await current(request, adapter, false);
-    if (!active || !sealed || errors.length || codes.length !== 1 || !codes[0] || codes[0].length > 4096) {
+    if (!active || active.credentials.accessTokenExpiresAt <= now() || !sealed || errors.length || codes.length !== 1 || !codes[0] || codes[0].length > 4096) {
       adapter.routeResponse.cookies.set(name, "", { ...COOKIE_OPTIONS, maxAge: 0 });
       return adapter.commit(303, undefined, new URL("/app/dashboard?account_link=failed", expected.origin));
     }
@@ -276,6 +277,7 @@ export function createBffAccountLinkRouteHandlers(options: {
     const adapter = adapters(request);
     const active = await current(request, adapter, true);
     if (!active) return jsonError(401, "SESSION_OR_CSRF_INVALID");
+    if (active.credentials.accessTokenExpiresAt <= now()) return jsonError(401, "AUTHENTICATION_EXPIRED");
     const state = (() => {
       try {
         const url = new URL(request.url);
