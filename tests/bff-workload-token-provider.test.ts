@@ -68,7 +68,7 @@ describe("provider-neutral BFF workload token provider", () => {
     for (const role of [
       "bff.session.refresh.claim",
       "bff.session.refresh.release",
-      "bff.auth.refresh",
+      "auth.refresh.for_bff",
     ] as const) {
       const token = await provider.issueAccessToken(role);
       expect(decodePart(token.split(".")[1]).roles).toEqual([role]);
@@ -85,7 +85,7 @@ describe("provider-neutral BFF workload token provider", () => {
       now: () => 1_800_000_000,
     });
 
-    await expect(provider.issueAccessToken("auth.refresh.for_bff" as never)).rejects.toBeInstanceOf(
+    await expect(provider.issueAccessToken("bff.auth.refresh" as never)).rejects.toBeInstanceOf(
       BffWorkloadTokenIssuanceError,
     );
   });
