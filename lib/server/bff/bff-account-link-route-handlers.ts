@@ -149,10 +149,26 @@ export function createBffAccountLinkRouteHandlers(options: {
       if (!stateValid(started.state) || !verifierValid(started.code_verifier)) return jsonError(502, "OAUTH_START_FAILED");
       const authorization = new URL(started.authorization_url);
       const expectedHost = providerValue === "google" ? "accounts.google.com" : "login.microsoftonline.com";
-      if (authorization.protocol !== "https:" || authorization.hostname !== expectedHost ||
-          authorization.searchParams.get("state") !== started.state ||
-          authorization.searchParams.get("redirect_uri") !== redirectUri ||
-          authorization.searchParams.get("code_challenge_method") !== "S256") return jsonError(502, "OAUTH_START_FAILED");
+      const expectedPath = providerValue === "google" ? "/o/oauth2/v2/auth" : "/common/oauth2/v2.0/authorize";
+      const expectedChallenge = createHash("sha256").update(started.code_verifier, "utf8").digest("base64url");
+      const states = authorization.searchParams.getAll("state");
+      const redirects = authorization.searchParams.getAll("redirect_uri");
+      const challenges = authorization.searchParams.getAll("code_challenge");
+      const challengeMethods = authorization.searchParams.getAll("code_challenge_method");
+      const responseTypes = authorization.searchParams.getAll("response_type");
+      const nonces = authorization.searchParams.getAll("nonce");
+      const scopes = authorization.searchParams.getAll("scope");
+      if (authorization.protocol !== "https:" || authorization.port || authorization.hostname !== expectedHost ||
+          authorization.pathname !== expectedPath || authorization.username || authorization.password || authorization.hash ||
+          states.length !== 1 || states[0] !== started.state ||
+          redirects.length !== 1 || redirects[0] !== redirectUri ||
+          challenges.length !== 1 || challenges[0] !== expectedChallenge ||
+          challengeMethods.length !== 1 || challengeMethods[0] !== "S256" ||
+          responseTypes.length !== 1 || responseTypes[0] !== "code" ||
+          nonces.length !== 1 || !/^[A-Za-z0-9._~-]{32,128}$/.test(nonces[0] ?? "") ||
+          scopes.length !== 1 || scopes[0].split(/\\s+/).filter(Boolean).sort().join(" ") !== "email openid profile") {
+        return jsonError(502, "OAUTH_START_FAILED");
+      }
       const issuedAt = Math.floor(now() / 1000);
       const transaction: LinkTransaction = {
         version: 1, provider: providerValue, state: started.state,
