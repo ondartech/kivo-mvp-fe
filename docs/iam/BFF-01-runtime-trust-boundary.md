@@ -321,3 +321,28 @@ Not implemented or certified:
 - Operational runbook execution and security sign-off.
 
 No Redis infrastructure, Azure resources, deployment, migration, merge or test execution is claimed.
+
+
+## IAM-04-047 — Fail-closed replay recovery gate
+
+Core now exposes an explicit operator-controlled recovery block for BFF workload authentication:
+
+- Setting: BFF_WORKLOAD_AUTH_RECOVERY_BLOCKED (boolean, default false).
+- When true and BFF workload authentication is enabled, require_bff_workload rejects requests before parsing or accepting a JWT, returning non-cacheable 503 WORKLOAD_AUTH_RECOVERY_BLOCKED with Retry-After 30.
+- The /ready probe reports HTTP 503 and bff_workload_auth=blocked with reason replay_authority_recovery_required when the block is active. Database health remains independently reported.
+- /health remains a liveness probe and is not coupled to the security gate.
+- The setting is evaluated from the Core Settings instance; changing it requires the deployment's approved configuration refresh/restart procedure. No public HTTP endpoint can clear the gate.
+
+### Operator recovery procedure
+
+1. On detection of a Redis primary failover where acknowledged replay-claim continuity is not proven, set BFF_WORKLOAD_AUTH_RECOVERY_BLOCKED=true on every Core replica using the trusted deployment configuration channel. Keep the block enabled while the recovery decision is unresolved.
+2. Stop BFF workload-token issuance and verify all issuers are drained.
+3. Establish and record the last possible token issuance time from trusted BFF operational evidence.
+4. If RPO=0 continuity cannot be proven, keep the block in place for at least 930 seconds after the last possible issuance. If the last issuance time is unknown, do not clear the block.
+5. Confirm Redis health, ACL/TLS, capacity/noeviction policy, namespace consistency and Core replica configuration.
+6. An authorized security operator reviews the failover evidence and approves restoration. Set BFF_WORKLOAD_AUTH_RECOVERY_BLOCKED=false consistently across Core replicas through the trusted deployment configuration channel.
+7. Verify /ready reports bff_workload_auth=ready and conduct a controlled authentication smoke test with a newly issued workload JWT.
+
+This is an operator-enforced safety latch, not an automatic failover detector. The current implementation does not ingest Redis control-plane events, persist a failover incident, or independently enforce the 930-second timer. Deployment automation and the trusted Redis provider signal remain necessary to make blocking automatic and tamper-resistant. Until that integration is delivered, the organization must not claim automatic failover-aware recovery.
+
+Tests authored for: request rejection while blocked, disabled-profile precedence, and /ready returning 503 while DB is healthy but workload authentication is blocked. Tests have NOT been executed.
