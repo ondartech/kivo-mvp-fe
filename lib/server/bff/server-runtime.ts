@@ -1,5 +1,7 @@
 import { createAesGcmBffCredentialProtector } from "@/lib/server/bff/bff-credential-protector";
 import { createBffCoreAuthClient } from "@/lib/server/bff/bff-core-auth-client";
+import { createBffPasswordLoginCoreClient } from "@/lib/server/bff/bff-password-login-core-client";
+import { createBffPasswordLoginRouteHandlers } from "@/lib/server/bff/bff-password-login-route-handlers";
 import { createBffAuthRouteHandlers } from "@/lib/server/bff/bff-auth-route-handlers";
 import {
   createBffCoreSessionClient,
@@ -133,7 +135,7 @@ export function createBffServerRuntime(options: BffServerRuntimeOptions): {
     csrfKey: options.csrfKey,
     now: options.now ? () => options.now!().getTime() : undefined,
   });
-  const proxy = createBffCoreProxy({
+  const passwordLogin = createBffPasswordLoginRouteHandlers({\n    core: createBffPasswordLoginCoreClient({\n      baseUrl: options.coreBaseUrl,\n      fetch: options.fetch,\n      timeoutMs: options.timeoutMs,\n    }),\n    sessions,\n    allowedOrigins: options.allowedOrigins,\n  });\n  const proxy = createBffCoreProxy({
     coreBaseUrl: options.coreBaseUrl,
     sessions,
     allowedOrigins: options.allowedOrigins,
@@ -152,5 +154,5 @@ export function createBffServerRuntime(options: BffServerRuntimeOptions): {
     now: options.now ? () => options.now!().getTime() : undefined,
   });
 
-  return Object.freeze({ sessions, oauth, auth, proxy });
+  return Object.freeze({ sessions, oauth, auth, proxy, passwordLogin });
 }
