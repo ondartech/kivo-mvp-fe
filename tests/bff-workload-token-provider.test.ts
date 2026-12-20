@@ -35,6 +35,7 @@ describe("provider-neutral BFF workload token provider", () => {
       iat: 1_800_000_000,
       exp: 1_800_000_120,
       token_use: "bff_workload_access",
+      jti: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/),
       roles: ["bff.session.create"],
     });
     expect(Buffer.from(signaturePart, "base64url")).toHaveLength(384);
@@ -172,3 +173,20 @@ describe("provider-neutral BFF workload token provider", () => {
     })).toThrow(BffWorkloadTokenIssuanceError);
   });
 });
+
+
+  it("issues a fresh cryptographically random jti for every workload token", async () => {
+    const provider = createBffWorkloadTokenProvider({
+      issuer: "issuer",
+      audience: "audience",
+      subject: "subject",
+      algorithm: "RS256",
+      signer: { sign: async () => new Uint8Array(256).fill(1) },
+      now: () => 1_800_000_000,
+    });
+    const first = decodePart((await provider.issueAccessToken("bff.session.lookup")).split(".")[1]);
+    const second = decodePart((await provider.issueAccessToken("bff.session.lookup")).split(".")[1]);
+    expect(first.jti).toEqual(expect.stringMatching(/^[0-9a-f-]{36}$/));
+    expect(second.jti).toEqual(expect.stringMatching(/^[0-9a-f-]{36}$/));
+    expect(first.jti).not.toBe(second.jti);
+  });
