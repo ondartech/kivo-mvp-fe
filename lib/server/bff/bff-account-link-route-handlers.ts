@@ -90,7 +90,8 @@ function transactionValid(value: unknown, provider: BffOAuthProvider, sessionId:
   if (!value || typeof value !== "object") return false;
   const item = value as Partial<LinkTransaction>;
   return item.version === 1 && item.purpose === "ACCOUNT_LINK" && item.provider === provider &&
-    item.bffSessionId === sessionId && typeof item.credentialVersion === "number" &&\n    Number.isSafeInteger(item.credentialVersion) && item.credentialVersion >= 1 && item.credentialVersion <= version &&
+    item.bffSessionId === sessionId && typeof item.credentialVersion === "number" &&
+    Number.isSafeInteger(item.credentialVersion) && item.credentialVersion >= 1 && item.credentialVersion <= version &&
     typeof item.state === "string" && stateValid(item.state) &&
     typeof item.codeVerifier === "string" && verifierValid(item.codeVerifier) &&
     typeof item.redirectUri === "string" && typeof item.issuedAt === "number" &&
