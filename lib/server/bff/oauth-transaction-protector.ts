@@ -41,11 +41,15 @@ function encodeState(state: string): string {
 
 function decodeState(value: string): string {
   const decoded = decodeCanonical(value, 24, 128);
-  const state = decoded.toString("utf8");
-  if (!STATE_PATTERN.test(state) || encodeState(state) !== value) {
-    throw new BffOAuthTransactionProtectionError();
+  try {
+    const state = decoded.toString("utf8");
+    if (!STATE_PATTERN.test(state) || encodeState(state) !== value) {
+      throw new BffOAuthTransactionProtectionError();
+    }
+    return state;
+  } finally {
+    decoded.fill(0);
   }
-  return state;
 }
 
 function associatedData(state: string): Buffer {
@@ -131,16 +135,19 @@ export function createAesGcmOAuthTransactionProtector(
         const key = keys.get(keyId);
         if (!key) throw new BffOAuthTransactionProtectionError();
         const iv = decodeCanonical(ivPart, 12, 12);
-        const ciphertext = decodeCanonical(ciphertextPart, 2, 2048);
-        const tag = decodeCanonical(tagPart, 16, 16);
-        const decipher = createDecipheriv("aes-256-gcm", key, iv);
-        decipher.setAAD(associatedData(state));
-        decipher.setAuthTag(tag);
-        const plaintext = Buffer.concat([
-          decipher.update(ciphertext),
-          decipher.final(),
-        ]);
+        let ciphertext: Buffer | null = null;
+        let tag: Buffer | null = null;
+        let plaintext: Buffer | null = null;
         try {
+          ciphertext = decodeCanonical(ciphertextPart, 2, 2048);
+          tag = decodeCanonical(tagPart, 16, 16);
+          const decipher = createDecipheriv("aes-256-gcm", key, iv);
+          decipher.setAAD(associatedData(state));
+          decipher.setAuthTag(tag);
+          plaintext = Buffer.concat([
+            decipher.update(ciphertext),
+            decipher.final(),
+          ]);
           const parsed: unknown = JSON.parse(plaintext.toString("utf8"));
           if (
             !parsed ||
@@ -152,7 +159,10 @@ export function createAesGcmOAuthTransactionProtector(
           }
           return parsed;
         } finally {
-          plaintext.fill(0);
+          iv.fill(0);
+          ciphertext?.fill(0);
+          tag?.fill(0);
+          plaintext?.fill(0);
         }
       } catch {
         throw new BffOAuthTransactionProtectionError();
