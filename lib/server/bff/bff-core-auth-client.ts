@@ -10,6 +10,7 @@ export class BffCoreRefreshError extends Error {
   constructor(
     readonly kind: BffCoreRefreshFailureKind,
     readonly retryAfterSeconds: number | null = null,
+    readonly httpStatus: 429 | 503 | null = null,
   ) {
     super("Core credential refresh did not complete");
     this.name = "BffCoreRefreshError";
@@ -223,10 +224,10 @@ export function createBffCoreAuthClient(options: ClientOptions): {
 
       const payload = await readBoundedJson(response);
       if (response.status === 429) {
-        throw new BffCoreRefreshError("RETRYABLE", retryAfter(response, payload));
+        throw new BffCoreRefreshError("RETRYABLE", retryAfter(response, payload), 429);
       }
       if (response.status === 503 && errorCode(payload) === "AUTH_ADMISSION_UNAVAILABLE") {
-        throw new BffCoreRefreshError("RETRYABLE", retryAfter(response, payload));
+        throw new BffCoreRefreshError("RETRYABLE", retryAfter(response, payload), 503);
       }
       if (response.status === 401 && errorCode(payload) === "INVALID_REFRESH_TOKEN") {
         throw new BffCoreRefreshError("INVALID");
