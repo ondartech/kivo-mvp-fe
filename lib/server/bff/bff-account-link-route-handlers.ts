@@ -90,7 +90,7 @@ function transactionValid(value: unknown, provider: BffOAuthProvider, sessionId:
   if (!value || typeof value !== "object") return false;
   const item = value as Partial<LinkTransaction>;
   return item.version === 1 && item.purpose === "ACCOUNT_LINK" && item.provider === provider &&
-    item.bffSessionId === sessionId && item.credentialVersion === version &&
+    item.bffSessionId === sessionId && typeof item.credentialVersion === "number" &&\n    Number.isSafeInteger(item.credentialVersion) && item.credentialVersion >= 1 && item.credentialVersion <= version &&
     typeof item.state === "string" && stateValid(item.state) &&
     typeof item.codeVerifier === "string" && verifierValid(item.codeVerifier) &&
     typeof item.redirectUri === "string" && typeof item.issuedAt === "number" &&
@@ -230,9 +230,25 @@ export function createBffAccountLinkRouteHandlers(options: {
     if (length && (!/^\d+$/.test(length) || Number(length) > 1024)) return jsonError(413, "REQUEST_TOO_LARGE");
     let body: unknown;
     try {
-      const raw = await request.text();
-      if (raw.length > 1024) return jsonError(413, "REQUEST_TOO_LARGE");
-      body = JSON.parse(raw);
+      const reader = request.body?.getReader();
+      if (!reader) return jsonError(400, "INVALID_REQUEST");
+      const chunks: Uint8Array[] = [];
+      let total = 0;
+      while (true) {
+        const part = await reader.read();
+        if (part.done) break;
+        total += part.value.byteLength;
+        if (total > 1024) {
+          await reader.cancel();
+          return jsonError(413, "REQUEST_TOO_LARGE");
+        }
+        chunks.push(part.value);
+      }
+      const bytes = new Uint8Array(total);
+      let offset = 0;
+      for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+      try { body = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); }
+      finally { bytes.fill(0); for (const chunk of chunks) chunk.fill(0); }
     } catch { return jsonError(400, "INVALID_REQUEST"); }
     if (!body || typeof body !== "object" || Array.isArray(body) ||
         Object.keys(body as object).length !== 1 ||
