@@ -127,6 +127,8 @@ Mounted endpoints:
 - `POST /api/bff/account-link/google/complete` (password re-authentication; OAuth code and PKCE verifier remain in the protected server transaction)
 - `/app/settings/security` (connected sign-in methods, Google password confirmation and provider disconnection controls)
 
+The authenticated app layout resolves the current principal through the server-only BFF `/auth/me` proxy and requires an active organization membership. The demo-only `org_demo` layout is removed; unauthenticated requests return to `/login`, and users without an active membership are sent to `/onboarding`.
+
 `BFF_ALLOWED_ORIGINS` is an exact-origin allowlist. Tenant vanity origins are
 not implicitly trusted; if browser BFF requests are served from tenant hosts,
 their origin policy must be explicitly designed and validated before those
