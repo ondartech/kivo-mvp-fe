@@ -1,0 +1,177 @@
+# IAM-04-042 — BFF-01 runtime and trust boundary
+
+**Status:** Architecture contract / implementation gate  
+**Date:** 2026-12-20  
+**Scope:** Next.js tenant BFF, Core internal BFF APIs, runtime identity, secret custody, ingress/egress and durable-session dependencies.  
+**Out of scope:** Azure resource provisioning, deployment, provider registration, production secrets, CI execution and database migration execution.
+
+## 1. Architecture decision
+
+The tenant-facing Next.js application is the browser-facing Backend-for-Frontend (BFF). Core remains the authority for identity, authorization, session lifecycle and durable BFF session state.
+
+The BFF is a confidential server workload. It is not a browser credential broker and it is not a second identity authority.
+
+- Browser-to-BFF: opaque __Host-ondar_session cookie only; HttpOnly, Secure, SameSite=Lax, Path=/, no Domain.
+- BFF-to-Core: dedicated short-lived workload JWT in Authorization: Bearer; no browser cookie, browser Authorization header, tenant access token or refresh token is forwarded as workload identity.
+- Core-to-database: Core owns PostgreSQL session and dispatch-admission persistence. The frontend repository must not connect directly to PostgreSQL.
+- Core-to-provider: Core remains responsible for identity-provider token validation and identity-linking semantics.
+- BFF credential custody: provider credentials are encrypted before durable storage. Core stores the encrypted envelope and must not receive plaintext provider credentials as durable session data.
+
+No process-local, filesystem, browser-storage or in-memory fallback may replace a missing durable dependency.
+
+## 2. Workload authentication contract
+
+The current Core workload verifier uses a pinned RSA public key and validates:
+
+- exact configured iss, aud and sub;
+- token_use=bff_workload_access;
+- configured RS256 or PS256 algorithm and a minimum 2048-bit RSA key;
+- required exp and iat, maximum token age/lifetime and bounded clock skew;
+- one canonical Authorization header and a bounded token size;
+- a bounded, duplicate-free roles array;
+- the endpoint-specific role selected by the Core dependency.
+
+The frontend issuer currently creates a token with a single requested role and a default 120-second lifetime (configurable within 30–300 seconds). Core's configured maximum token age is currently bounded to 30–900 seconds.
+
+The endpoint role catalogue currently used by the frontend is:
+
+- bff.session.create
+- bff.session.lookup
+- bff.session.credentials.replace
+- bff.session.touch
+- bff.session.revoke
+- bff.session.dispatch.admit
+- bff.session.refresh.claim
+- bff.session.refresh.release
+- auth.refresh.for_bff
+
+Each operation must request only its own role. Do not issue a broad role bundle to simplify client code.
+
+### 2.1 Current limitations requiring closure
+
+The current implementation is a single pinned-key profile. It does not yet provide a key identifier or an overlapping accepted-key set for zero-downtime key rotation. Rotation therefore requires coordinated configuration and deployment unless a key-ring contract is implemented.
+
+The current workload JWT has no jti replay identifier and Core does not maintain a replay ledger. Short lifetime, TLS and workload private-key custody reduce exposure but do not provide one-time-token semantics. This is an explicit residual risk, not a claim of replay prevention.
+
+Remote JWKS discovery is intentionally absent. Do not add implicit network key discovery. If a key ring is introduced, it must be a bounded, explicitly configured set of public keys with deterministic kid selection and an overlap/retirement procedure.
+
+## 3. Runtime identity and private-key custody
+
+The BFF signing private key must be available only to the server runtime through a platform secret facility or a remote signing service. It must never be included in:
+
+- NEXT_PUBLIC variables or client bundles;
+- source control, build artifacts, logs, traces or error responses;
+- browser cookies, local/session storage or client-visible API responses.
+
+The signer abstraction must remain provider-neutral. Local PEM signing may be used for development only with non-production keys. Production signing should use an approved secret-management or remote cryptographic signing facility once the hosting platform is selected.
+
+Core receives only the matching public key configuration. Private signing material is not provisioned to Core.
+
+## 4. Key separation
+
+Use independent key material for each cryptographic purpose:
+
+| Purpose | Owner | Required property |
+|---|---|---|
+| BFF workload JWT signing | BFF runtime / signer | Asymmetric private key; Core has public verification key only |
+| Credential-envelope encryption | BFF runtime | Authenticated encryption; key ID and rotation support |
+| Browser-handle lookup | BFF runtime | Dedicated HMAC key; only keyed digest persisted |
+| CSRF token protection | BFF runtime | Dedicated key, separate from session and workload keys |
+| OAuth transaction protection | BFF runtime | Dedicated authenticated-encryption key ring |
+
+No key may be reused across these purposes. Key IDs, activation windows, retirement and rollback procedures must be documented before production activation. Rotation must preserve the ability to decrypt or verify still-valid records without re-enabling retired signing authority.
+
+## 5. Network and ingress boundary
+
+The BFF runtime must be reachable only through the approved public application ingress. Core internal BFF routes must not be exposed as browser-facing routes.
+
+Required controls before production:
+
+1. TLS on every browser-to-BFF and BFF-to-Core hop; reject plaintext outside explicitly isolated local development.
+2. Core ingress restricted to the approved BFF workload network path where the hosting platform supports it. Network location is defence-in-depth, never a substitute for workload JWT verification.
+3. Exact configured Core origin; no user-controlled base URL, redirect following or arbitrary destination.
+4. Egress policy limited to required Core and identity-provider endpoints. Provider redirects are browser navigation, not server-side arbitrary fetches.
+5. Trusted proxy configuration explicitly enumerated. Do not trust arbitrary Forwarded or X-Forwarded-* values for scheme, host, client IP or origin decisions.
+6. Host and origin validation at the BFF, with CSRF and Fetch Metadata checks on state-changing browser requests.
+7. Request and response size/time limits, no-store on authentication/session responses, and redaction of credentials and OAuth artifacts from telemetry.
+8. Rate limiting and abuse controls at ingress and application boundaries; never depend on per-process limits for a multi-replica deployment.
+
+No Azure-specific service is assumed by this contract. The eventual hosting provider must demonstrate equivalent controls.
+
+## 6. Durable session and dispatch boundary
+
+Core owns the durable session record and the serialization point for:
+
+- session creation and lookup;
+- credential-generation compare-and-swap;
+- refresh lease claim/release;
+- activity renewal;
+- revocation;
+- final dispatch admission.
+
+Admission, revocation, touch and credential replacement must serialize against the same durable session state. Core must use database time after acquiring the relevant lock. A dispatch is allowed only after durable admission commits; a queued retry must obtain a new admission.
+
+A session-store outage, ambiguous mutation outcome, stale credential generation or unproven state must fail closed. No local cache may be treated as authoritative for revocation or dispatch admission.
+
+The current Core source contains the session API/service/repository work in stacked draft PRs. The models are registered in SQLAlchemy metadata, but the BFF session tables still require a reviewed Alembic migration and PostgreSQL concurrency certification. Source presence is not schema readiness.
+
+## 7. Runtime configuration contract
+
+The BFF runtime requires explicit, server-only configuration for:
+
+- canonical public application origin;
+- canonical Core API origin;
+- workload issuer, audience and subject;
+- workload signing algorithm and signer/key reference;
+- credential-envelope encryption key ring;
+- browser-handle HMAC lookup key;
+- CSRF protection key;
+- OAuth transaction encryption key ring;
+- Google and Microsoft callback URIs registered with the providers;
+- allowed browser origins and trusted ingress/proxy configuration.
+
+Core requires the matching workload issuer, audience, subject, algorithm and public verification key configuration, plus the BFF session repository and database connectivity.
+
+Missing, malformed or inconsistent trust configuration must disable the affected internal routes or fail closed with sanitized errors. Do not add insecure defaults, development-key fallbacks in production, or silent process-local persistence.
+
+## 8. Observability and incident response
+
+Record security-relevant events without recording secrets:
+
+- workload authentication success/failure category and operation role;
+- session create, refresh lease, credential replacement, revocation and dispatch-admission outcomes;
+- key identifier and key version metadata (never key material);
+- configuration unavailable, signature failure, role denial and ambiguous database outcome;
+- rate-limit and ingress rejection signals.
+
+Never log JWTs, cookies, raw browser handles, refresh/access tokens, OAuth authorization codes, passwords, encrypted credential payloads or cryptographic exception details.
+
+A compromised BFF signing key requires immediate rejection of that key at Core, BFF workload shutdown/credential revocation, review of sessions and audit evidence, and issuance of a replacement key under an approved overlap procedure. Because the current single-key profile has no kid rotation, the key-ring capability is a pre-production closure item.
+
+## 9. Readiness gates
+
+BFF-01 is not production-ready until all of the following are evidenced:
+
+- [ ] Hosting/runtime selected and server-only secret custody demonstrated.
+- [ ] Workload key lifecycle, rotation and emergency revocation procedure accepted.
+- [ ] Key separation and production key references provisioned.
+- [ ] Ingress, trusted proxy, TLS and egress policies configured and reviewed.
+- [ ] Exact origins, issuer, audience, subject, algorithm and callback registrations reconciled across BFF and Core.
+- [ ] Core BFF routes remain inaccessible without valid endpoint-scoped workload authentication.
+- [ ] Alembic migration reviewed and applied in a controlled non-production database.
+- [ ] PostgreSQL 16 tests demonstrate concurrent admission/revocation/refresh/credential-CAS semantics across independent processes.
+- [ ] Multi-replica deployment proves no process-local fallback or authority split.
+- [ ] Security telemetry, alerting, incident response and key-compromise runbook reviewed.
+- [ ] Type-check, lint, unit, integration and deployment certification completed in the approved environment.
+
+## 10. Current implementation status
+
+This document records the architecture contract and known gaps; it does not claim deployment or certification.
+
+- Frontend BFF-06 source: account-link API handlers, browser API methods and settings UI are present on the open draft branch.
+- Core workload authentication and endpoint-scoped role dependencies: source present in stacked open draft PRs.
+- Core BFF session service and PostgreSQL repository: source present in stacked open draft PRs.
+- Alembic migration for BFF session/admission tables: not present in the reviewed branch.
+- Production key provisioning, hosting, ingress/egress, provider registration and Azure setup: not performed.
+- Tests are authored in the relevant branches but have not been executed as part of this work.
+- No branch history rewrite, merge, deployment or database migration is included.
