@@ -167,7 +167,8 @@ export function createBffAccountLinkRouteHandlers(options: {
           challenges.length !== 1 || challenges[0] !== expectedChallenge ||
           challengeMethods.length !== 1 || challengeMethods[0] !== "S256" ||
           responseTypes.length !== 1 || responseTypes[0] !== "code" ||
-          nonces.length !== 1 || !/^[A-Za-z0-9._~-]{32,128}$/.test(nonces[0] ?? "") ||
+          (providerValue === "microsoft" && (nonces.length !== 1 || !/^[A-Za-z0-9._~-]{32,128}$/.test(nonces[0] ?? ""))) ||
+          (providerValue === "google" && nonces.length !== 0) ||
           scopes.length !== 1 || scopes[0].split(/\\s+/).filter(Boolean).sort().join(" ") !== "email openid profile") {
         return jsonError(502, "OAUTH_START_FAILED");
       }
