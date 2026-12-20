@@ -194,7 +194,7 @@ export function createBffCoreAuthClient(options: ClientOptions): {
 
       let workloadToken: string;
       try {
-        workloadToken = await options.tokenProvider.issueAccessToken("bff.auth.refresh");
+        workloadToken = await options.tokenProvider.issueAccessToken("auth.refresh.for_bff");
       } catch {
         throw new BffCoreRefreshError("PRE_DISPATCH");
       }
