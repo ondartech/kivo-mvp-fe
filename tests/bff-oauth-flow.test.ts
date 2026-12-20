@@ -402,6 +402,22 @@ describe("BFF server-side OAuth flow", () => {
   });
 
 
+
+  it("rejects OAuth initiation with cross-site Fetch Metadata", async () => {
+    const h = makeHarness();
+    vi.mocked(h.request.headers.get).mockImplementation((name: string) =>
+      name.toLowerCase() === "origin"
+        ? "https://app.getondar.com"
+        : name.toLowerCase() === "sec-fetch-site"
+          ? "cross-site"
+          : null,
+    );
+    await expect(
+      startBffOAuth("google", h.request, h.response, h.dependencies),
+    ).rejects.toMatchObject({ name: "BffOAuthFlowError" });
+    expect(h.dependencies.core.start).not.toHaveBeenCalled();
+  });
+
   it("rejects cross-origin OAuth initiation before creating a provider transaction", async () => {
     const h = makeHarness();
     h.request.headers.get = vi.fn(() => "https://attacker.example");
