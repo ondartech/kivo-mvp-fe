@@ -220,7 +220,9 @@ export function createBffAuthRouteHandlers(options: HandlerOptions): BffAuthRout
     !options ||
     !options.sessions ||
     !options.core ||
+    typeof options.core.refresh !== "function" ||
     !options.oauth ||
+    typeof options.oauth.logout !== "function" ||
     !(options.csrfKey instanceof Uint8Array) ||
     options.csrfKey.byteLength < 32
   ) {
