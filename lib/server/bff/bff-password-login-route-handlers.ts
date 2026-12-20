@@ -45,6 +45,29 @@ function adapterCookieValue(request: Request, name: string): string | null {
   return values ?? null;
 }
 
+function validateOrigins(values: readonly string[]): Set<string> {
+  if (!Array.isArray(values) || values.length < 1 || values.length > 16) {
+    throw new Error("BFF login origin configuration is invalid");
+  }
+  const origins = new Set<string>();
+  for (const value of values) {
+    let url: URL;
+    try { url = new URL(value); }
+    catch { throw new Error("BFF login origin configuration is invalid"); }
+    const localHttp = url.protocol === "http:" &&
+      ["localhost", "127.0.0.1"].includes(url.hostname);
+    if ((url.protocol !== "https:" && !localHttp) || url.username || url.password ||
+        url.pathname !== "/" || url.search || url.hash || url.origin !== value) {
+      throw new Error("BFF login origin configuration is invalid");
+    }
+    origins.add(url.origin);
+  }
+  if (origins.size !== values.length) {
+    throw new Error("BFF login origin configuration contains duplicates");
+  }
+  return origins;
+}
+
 function safeError(status: number, code: string, message: string, retryAfter?: string | null): Response {
   const headers = new Headers({
     "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
@@ -67,7 +90,12 @@ export function createBffPasswordLoginRouteHandlers(options: {
   cleanup: Pick<BffOAuthCoreClient, "logout">;
   allowedOrigins: readonly string[];
 }) {
-  const origins = new Set(options.allowedOrigins);
+  if (!options || !options.core || typeof options.core.login !== "function" ||
+      !options.sessions || typeof options.sessions.createSession !== "function" ||
+      !options.cleanup || typeof options.cleanup.logout !== "function") {
+    throw new Error("BFF password login dependencies are incomplete");
+  }
+  const origins = validateOrigins(options.allowedOrigins);
   return Object.freeze({
     async login(request: Request): Promise<Response> {
       const origin = request.headers.get("origin");
