@@ -1,5 +1,6 @@
 import type {
   BffCredentialEnvelope,
+  BffRefreshClaimResult,
   BffSessionRecord,
   BffSessionStore,
   CreateBffSession,
@@ -14,7 +15,10 @@ export type BffSessionWorkloadRole =
   | "bff.session.credentials.replace"
   | "bff.session.touch"
   | "bff.session.revoke"
-  | "bff.session.dispatch.admit";
+  | "bff.session.dispatch.admit"
+  | "bff.session.refresh.claim"
+  | "bff.session.refresh.release"
+  | "bff.auth.refresh";
 
 /**
  * The platform-specific issuer is deliberately injected. Its implementation
@@ -124,6 +128,36 @@ function toEnvelope(value: BffCredentialEnvelope): Record<string, unknown> {
     algorithm: value.algorithm,
     ciphertext: value.ciphertext,
   };
+}
+
+function parseRefreshClaim(
+  value: unknown,
+  input: { sessionId: string; attemptId: string; expectedVersion: number },
+): BffRefreshClaimResult {
+  if (
+    !isObject(value) ||
+    value.session_id !== input.sessionId ||
+    value.attempt_id !== input.attemptId ||
+    value.expected_version !== input.expectedVersion ||
+    !["ACQUIRED", "IN_PROGRESS", "STALE", "OUTCOME_UNKNOWN"].includes(
+      String(value.status),
+    ) ||
+    !(
+      value.lease_expires_at === null ||
+      isTimestamp(value.lease_expires_at)
+    )
+  ) {
+    throw new BffCoreSessionClientError();
+  }
+  const status = value.status as BffRefreshClaimResult["status"];
+  const leaseExpiresAt = value.lease_expires_at as string | null;
+  if (
+    (status === "ACQUIRED" || status === "IN_PROGRESS") !==
+    (leaseExpiresAt !== null)
+  ) {
+    throw new BffCoreSessionClientError();
+  }
+  return { status, leaseExpiresAt };
 }
 
 function parseRecord(value: unknown): BffSessionRecord {
@@ -321,6 +355,7 @@ export function createBffCoreSessionClient(
         "PUT",
         {
           expected_version: input.expectedVersion,
+          refresh_attempt_id: input.refreshAttemptId,
           credential_envelope: toEnvelope(input.credentialEnvelope),
         },
         [200, 409],
@@ -333,6 +368,62 @@ export function createBffCoreSessionClient(
         isTimestamp(result.payload.idle_expires_at) &&
         isTimestamp(result.payload.absolute_expires_at)
       );
+    },
+
+    async claimRefresh(
+      sessionId: string,
+      expectedVersion: number,
+      attemptId: string,
+    ): Promise<BffRefreshClaimResult> {
+      if (
+        !UUID_PATTERN.test(sessionId) ||
+        !UUID_PATTERN.test(attemptId) ||
+        !Number.isSafeInteger(expectedVersion) ||
+        expectedVersion < 1
+      ) {
+        return { status: "STALE", leaseExpiresAt: null };
+      }
+      const result = await request(
+        "bff.session.refresh.claim",
+        `/api/v1/bff/sessions/${encodeURIComponent(sessionId)}/refresh-claims`,
+        "POST",
+        { expected_version: expectedVersion, attempt_id: attemptId },
+      );
+      return parseRefreshClaim(result.payload, {
+        sessionId,
+        attemptId,
+        expectedVersion,
+      });
+    },
+
+    async releaseRefresh(
+      sessionId: string,
+      expectedVersion: number,
+      attemptId: string,
+    ): Promise<boolean> {
+      if (
+        !UUID_PATTERN.test(sessionId) ||
+        !UUID_PATTERN.test(attemptId) ||
+        !Number.isSafeInteger(expectedVersion) ||
+        expectedVersion < 1
+      ) {
+        return false;
+      }
+      const result = await request(
+        "bff.session.refresh.release",
+        `/api/v1/bff/sessions/${encodeURIComponent(sessionId)}/refresh-claims/release`,
+        "POST",
+        { expected_version: expectedVersion, attempt_id: attemptId },
+      );
+      if (
+        !isObject(result.payload) ||
+        result.payload.session_id !== sessionId ||
+        result.payload.attempt_id !== attemptId ||
+        typeof result.payload.released !== "boolean"
+      ) {
+        throw new BffCoreSessionClientError();
+      }
+      return result.payload.released;
     },
 
     async touch(
