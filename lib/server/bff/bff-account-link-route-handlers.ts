@@ -172,6 +172,7 @@ export function createBffAccountLinkRouteHandlers(options: {
           clientIds.length !== 1 || !clientIds[0] || clientIds[0].length > 512 ||
           responseModes.length > 1 ||
           (providerValue === "microsoft" && (responseModes.length !== 1 || responseModes[0] !== "query")) ||
+          (providerValue === "google" && responseModes.length === 1 && responseModes[0] !== "query") ||
           (providerValue === "microsoft" && (nonces.length !== 1 || !/^[A-Za-z0-9._~-]{32,128}$/.test(nonces[0] ?? ""))) ||
           (providerValue === "google" && nonces.length !== 0) ||
           scopes.length !== 1 || scopes[0].split(/\\s+/).filter(Boolean).sort().join(" ") !== "email openid profile") {
