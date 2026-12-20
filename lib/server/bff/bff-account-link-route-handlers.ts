@@ -6,7 +6,7 @@ import {
 import { parseBffCredentialPayload } from "@/lib/server/bff/credential-payload";
 import { BFF_OAUTH_TRANSACTION_TTL_SECONDS, BFF_OAUTH_COOKIE_PREFIX, type BffOAuthProvider, type BffOAuthTransaction, type BffOAuthTransactionProtector } from "@/lib/server/bff/oauth-flow";
 import type { BffRuntime } from "@/lib/server/bff/runtime";
-import type { BffAccountLinkCoreClient } from "@/lib/server/bff/bff-account-link-core-client";
+import { BffAccountLinkCoreClientError, type BffAccountLinkCoreClient } from "@/lib/server/bff/bff-account-link-core-client";
 import type { BffRouteRequest, BffRouteResponse } from "@/lib/server/bff/session-route-boundary";
 
 const NO_STORE = "no-store, no-cache, must-revalidate, max-age=0";
@@ -186,7 +186,12 @@ export function createBffAccountLinkRouteHandlers(options: {
         ...COOKIE_OPTIONS, maxAge: BFF_OAUTH_TRANSACTION_TTL_SECONDS,
       });
       return adapter.commit(200, { authorization_url: authorization.toString() });
-    } catch { return adapter.commit(503, { detail: { code: "OAUTH_START_FAILED", message: "Account linking is temporarily unavailable." } }); }
+    } catch (error) {
+      if (error instanceof BffAccountLinkCoreClientError) {
+        return adapter.commit(error.status, { detail: { code: error.code, message: "Account linking could not be started." } });
+      }
+      return adapter.commit(503, { detail: { code: "OAUTH_START_FAILED", message: "Account linking is temporarily unavailable." } });
+    }
   }
 
   async function callback(request: Request, providerValue: string): Promise<Response> {
@@ -304,7 +309,6 @@ export function createBffAccountLinkRouteHandlers(options: {
       adapter.routeResponse.cookies.set(name, "", { ...COOKIE_OPTIONS, maxAge: 0 });
       return adapter.commit(400, { detail: { code: "LINK_TRANSACTION_INVALID", message: "Start account linking again." } });
     }
-    adapter.routeResponse.cookies.set(name, "", { ...COOKIE_OPTIONS, maxAge: 0 });
     try {
       const result = await options.core.completeGoogleLink({
         accessToken: active.credentials.accessToken,
@@ -312,8 +316,16 @@ export function createBffAccountLinkRouteHandlers(options: {
         code: decoded.authorizationCode, state: decoded.state,
         codeVerifier: decoded.codeVerifier, redirectUri: decoded.redirectUri,
       });
+      adapter.routeResponse.cookies.set(name, "", { ...COOKIE_OPTIONS, maxAge: 0 });
       return adapter.commit(200, result);
-    } catch {
+    } catch (error) {
+      if (error instanceof BffAccountLinkCoreClientError && error.code === "INVALID_CREDENTIALS") {
+        return adapter.commit(error.status, { detail: { code: error.code, message: "The password was not accepted. Try again." } });
+      }
+      adapter.routeResponse.cookies.set(name, "", { ...COOKIE_OPTIONS, maxAge: 0 });
+      if (error instanceof BffAccountLinkCoreClientError) {
+        return adapter.commit(error.status, { detail: { code: error.code, message: "Google account linking could not be completed." } });
+      }
       return adapter.commit(502, { detail: { code: "GOOGLE_LINK_FAILED", message: "Google account linking failed. Start again if the authorization has expired." } });
     }
   }
