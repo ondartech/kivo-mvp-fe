@@ -67,6 +67,7 @@ function handlers(overrides: {
     startGoogleLink: vi.fn(async (redirectUri: string) => {
       const challenge = createHash("sha256").update(VERIFIER).digest("base64url");
       const url = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+      url.searchParams.set("client_id", "google-client-id");
       url.searchParams.set("state", STATE);
       url.searchParams.set("redirect_uri", redirectUri);
       url.searchParams.set("code_challenge", challenge);
