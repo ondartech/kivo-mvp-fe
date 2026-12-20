@@ -30,7 +30,7 @@ describe("AES-256-GCM BFF OAuth transaction protector", () => {
 
     const sealed = await protector.seal(transaction);
 
-    expect(sealed).toMatch(/^v1\.oauth-2026-01\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/);
+    expect(sealed).toMatch(/^v2\.oauth-2026-01\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/);
     expect(sealed.length).toBeLessThanOrEqual(3000);
     expect(await protector.open(sealed)).toEqual(transaction);
   });
@@ -49,7 +49,8 @@ describe("AES-256-GCM BFF OAuth transaction protector", () => {
     expect(sealed.split(".")).toHaveLength(6);
     expect(await protector.open(sealed)).toEqual(signedState);
   });
-\n  it("uses a fresh nonce for every encryption", async () => {
+
+  it("uses a fresh nonce for every encryption", async () => {
     const protector = createAesGcmOAuthTransactionProtector({
       activeKeyId: KEY_ID,
       keys: new Map([[KEY_ID, KEY]]),
