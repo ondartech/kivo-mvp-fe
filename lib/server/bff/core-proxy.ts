@@ -312,13 +312,14 @@ async function readBoundedRequestBody(
       }
       chunks.push(part.value);
     }
+    if (total === 0) return Buffer.alloc(0);
+    return Buffer.concat(chunks.map((chunk) => Buffer.from(chunk)), total);
   } catch (error) {
     if (error instanceof RequestBodyTooLargeError) throw error;
     throw new RequestBodyInvalidError();
+  } finally {
+    for (const chunk of chunks) chunk.fill(0);
   }
-
-  if (total === 0) return Buffer.alloc(0);
-  return Buffer.concat(chunks.map((chunk) => Buffer.from(chunk)), total);
 }
 
 function proxyUpstreamResponse(upstream: Response): Response {
