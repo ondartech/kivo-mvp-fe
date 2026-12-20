@@ -95,20 +95,26 @@ export function createBffPasswordLoginCoreClient(options: {
       });
       if (input.loginProof) headers.set("X-Ondar-Login-Proof", input.loginProof);
       if (input.trustedLoginCookie) headers.set("Cookie", `__Host-ondar-auth-res=${input.trustedLoginCookie}`);
+      const requestBody = Buffer.from(
+        JSON.stringify({ email: input.email, password: input.password }),
+        "utf8",
+      );
       let response: Response;
       try {
         response = await requestFetch(new URL("/api/v1/auth/login", base), {
           method: "POST",
           headers,
-          body: JSON.stringify({ email: input.email, password: input.password }),
+          body: requestBody,
           cache: "no-store",
           credentials: "omit",
           redirect: "error",
           signal: AbortSignal.timeout(timeoutMs),
         });
       } catch {
+        requestBody.fill(0);
         throw new Error("Core login unavailable");
       }
+      requestBody.fill(0);
       let payload: unknown;
       try { payload = await boundedJson(response); }
       catch { throw new Error("Core login response unavailable"); }
