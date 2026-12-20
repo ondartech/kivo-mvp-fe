@@ -168,6 +168,31 @@ describe("BFF account-link route handlers", () => {
   });
 
 
+
+  it("rejects a generic login transaction on the account-link callback", async () => {
+    const genericLoginTransaction = {
+      version: 1,
+      provider: "google",
+      state: STATE,
+      codeVerifier: VERIFIER,
+      redirectUri: REDIRECTS.google,
+      issuedAt: Math.floor(NOW / 1000) - 10,
+      expiresAt: Math.floor(NOW / 1000) + 590,
+    };
+    const { result, core } = handlers({
+      open: async () => genericLoginTransaction,
+    });
+    const response = await result.callback(new Request(
+      `${REDIRECTS.google}?code=login-code&state=${encodeURIComponent(STATE)}`,
+      { headers: { Cookie: `__Host-ondar_session=session; ${BFF_OAUTH_COOKIE_PREFIX}${STATE}=sealed` } },
+    ), "google");
+
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toContain("status=expired");
+    expect(core.completeMicrosoftLink).not.toHaveBeenCalled();
+    expect(core.completeGoogleLink).not.toHaveBeenCalled();
+  });
+
   it("returns Google completion state only in the URL fragment", async () => {
     const { result, protector } = handlers({
       open: async () => transaction("google"),
