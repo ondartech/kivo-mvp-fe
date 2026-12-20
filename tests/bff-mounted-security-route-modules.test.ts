@@ -93,12 +93,13 @@ describe("mounted BFF security route modules", () => {
     const startRequest = new Request("https://app.getondar.com/api/bff/account-link/google/start", { method: "POST" });
     const callbackRequest = new Request("https://app.getondar.com/api/bff/account-link/microsoft/callback?code=c&state=s");
     const completeRequest = new Request("https://app.getondar.com/api/bff/account-link/google/complete?state=s", { method: "POST" });
-    const start = vi.fn().mockResolvedValue(new Response(null, { status: 200 }));
+    const startResponse = new Response(null, { status: 200 });
+    const start = vi.fn().mockResolvedValue(startResponse);
     const callback = vi.fn().mockResolvedValue(new Response(null, { status: 303 }));
     const completeGoogle = vi.fn().mockResolvedValue(new Response(null, { status: 200 }));
     getBffRouteRuntime.mockReturnValue({ accountLink: { start, callback, completeGoogle } });
 
-    expect(await accountLinkStartPost(startRequest, { params: Promise.resolve({ provider: "google" }) })).toBe(await start.mock.results[0]?.value ?? expect.anything());
+    expect(await accountLinkStartPost(startRequest, { params: Promise.resolve({ provider: "google" }) })).toBe(startResponse);
     expect(await accountLinkCallbackGet(callbackRequest, { params: Promise.resolve({ provider: "microsoft" }) })).toBeInstanceOf(Response);
     expect(await googleLinkCompletePost(completeRequest)).toBeInstanceOf(Response);
     expect(start).toHaveBeenCalledWith(startRequest, "google");
