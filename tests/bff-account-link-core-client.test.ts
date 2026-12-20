@@ -20,7 +20,13 @@ function response(payload: unknown, status = 200): Response {
 function mockFetch(...responses: Response[]) {
   const calls: Array<{ url: URL; init: RequestInit }> = [];
   const fetch = vi.fn(async (url: URL, init: RequestInit) => {
-    calls.push({ url, init });
+    calls.push({
+      url,
+      init: {
+        ...init,
+        body: init.body instanceof Uint8Array ? Buffer.from(init.body) : init.body,
+      },
+    });
     const next = responses.shift();
     if (!next) throw new Error("unexpected Core request");
     return next;
