@@ -80,35 +80,38 @@ async function readBoundedJson(response: Response): Promise<unknown | null> {
 
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
+  let bytes: Uint8Array | null = null;
   let total = 0;
   try {
-    while (true) {
-      const part = await reader.read();
-      if (part.done) break;
-      total += part.value.byteLength;
-      if (total > MAX_RESPONSE_BYTES) {
-        await reader.cancel();
-        throw new BffCoreRefreshError("AMBIGUOUS");
+    try {
+      while (true) {
+        const part = await reader.read();
+        if (part.done) break;
+        total += part.value.byteLength;
+        if (total > MAX_RESPONSE_BYTES) {
+          try { await reader.cancel(); } catch { /* bounded response failure */ }
+          throw new BffCoreRefreshError("AMBIGUOUS");
+        }
+        chunks.push(part.value);
       }
-      chunks.push(part.value);
+    } catch (error) {
+      if (error instanceof BffCoreRefreshError) throw error;
+      throw new BffCoreRefreshError("AMBIGUOUS");
     }
-  } catch (error) {
-    if (error instanceof BffCoreRefreshError) throw error;
-    throw new BffCoreRefreshError("AMBIGUOUS");
-  }
 
-  const bytes = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  try {
-    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) as unknown;
-  } catch {
-    return null;
+    bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    try {
+      return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) as unknown;
+    } catch {
+      return null;
+    }
   } finally {
-    bytes.fill(0);
+    bytes?.fill(0);
     for (const chunk of chunks) chunk.fill(0);
   }
 }
