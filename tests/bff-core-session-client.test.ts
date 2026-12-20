@@ -51,7 +51,10 @@ function makeClient(fetchImpl: (input: URL, init: RequestInit) => Promise<Respon
   const client = createBffCoreSessionClient({
     baseUrl: "https://api.getondar.com",
     tokenProvider: { issueAccessToken },
-    fetch: fetchImpl,
+    fetch: async (input, init) => fetchImpl(input, {
+      ...init,
+      body: init.body instanceof Uint8Array ? Buffer.from(init.body) : init.body,
+    }),
   });
   return { client, issueAccessToken };
 }
