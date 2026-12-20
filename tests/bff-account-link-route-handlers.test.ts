@@ -140,6 +140,26 @@ describe("BFF account-link route handlers", () => {
     expect(response.headers.get("location")).toContain("/app/settings/security?account_link=microsoft&status=linked");
   });
 
+
+  it("returns Google completion state only in the URL fragment", async () => {
+    const { result, protector } = handlers({
+      open: async () => transaction("google"),
+    });
+    const response = await result.callback(new Request(
+      `${REDIRECTS.google}?code=google-provider-code&state=${encodeURIComponent(STATE)}`,
+      { headers: { Cookie: `__Host-ondar_session=session; ${BFF_OAUTH_COOKIE_PREFIX}${STATE}=sealed` } },
+    ), "google");
+    const location = new URL(response.headers.get("location")!);
+    expect(response.status).toBe(303);
+    expect(location.pathname).toBe("/app/settings/security");
+    expect(location.searchParams.get("state")).toBeNull();
+    expect(new URLSearchParams(location.hash.slice(1)).get("state")).toBe(STATE);
+    expect(protector.seal).toHaveBeenCalledWith(expect.objectContaining({
+      authorizationCode: "google-provider-code",
+      callbackReceivedAt: Math.floor(NOW / 1000),
+    }));
+  });
+
   it("completes Google linking only with password re-authentication and the bound callback transaction", async () => {
     const pending = transaction("google", {
       authorizationCode: "google-code",
