@@ -128,7 +128,7 @@ function transactionValid(value: unknown, provider: BffOAuthProvider, sessionId:
   if (pendingShape && (
     typeof item.authorizationCode !== "string" ||
     item.authorizationCode.length < 1 ||
-    item.authorizationCode.length > 4096 ||
+    item.authorizationCode.length > 1024 ||
     typeof item.callbackReceivedAt !== "number" ||
     !Number.isSafeInteger(item.callbackReceivedAt) ||
     item.callbackReceivedAt > now
@@ -264,7 +264,7 @@ export function createBffAccountLinkRouteHandlers(options: {
     const name = cookieName(state);
     const sealed = adapter.cookie(name);
     const active = await current(request, adapter, false);
-    if (!active || active.credentials.accessTokenExpiresAt <= now() || !sealed || errors.length || codes.length !== 1 || !codes[0] || codes[0].length > 4096) {
+    if (!active || active.credentials.accessTokenExpiresAt <= now() || !sealed || errors.length || codes.length !== 1 || !codes[0] || codes[0].length > 1024) {
       adapter.routeResponse.cookies.set(name, "", { ...COOKIE_OPTIONS, maxAge: 0 });
       return adapter.commit(303, undefined, new URL(`/app/settings/security?account_link=${providerValue}&status=failed`, expected.origin));
     }
@@ -355,7 +355,7 @@ export function createBffAccountLinkRouteHandlers(options: {
     const timestamp = Math.floor(now() / 1000);
     if (!transactionValid(decoded, "google", active.session.sessionId, active.session.version, timestamp) ||
         typeof decoded.authorizationCode !== "string" || decoded.authorizationCode.length < 1 ||
-        decoded.authorizationCode.length > 4096 || typeof decoded.callbackReceivedAt !== "number" || !Number.isSafeInteger(decoded.callbackReceivedAt) ||
+        decoded.authorizationCode.length > 1024 || typeof decoded.callbackReceivedAt !== "number" || !Number.isSafeInteger(decoded.callbackReceivedAt) ||
         decoded.callbackReceivedAt > timestamp || timestamp - decoded.callbackReceivedAt > 300) {
       adapter.routeResponse.cookies.set(name, "", { ...COOKIE_OPTIONS, maxAge: 0 });
       return adapter.commit(400, { detail: { code: "LINK_TRANSACTION_INVALID", message: "Start account linking again." } });
