@@ -312,21 +312,25 @@ export function createBffAccountLinkRouteHandlers(options: {
       if (!reader) return jsonError(400, "INVALID_REQUEST");
       const chunks: Uint8Array[] = [];
       let total = 0;
-      while (true) {
-        const part = await reader.read();
-        if (part.done) break;
-        total += part.value.byteLength;
-        if (total > 1024) {
-          await reader.cancel();
-          return jsonError(413, "REQUEST_TOO_LARGE");
+      try {
+        while (true) {
+          const part = await reader.read();
+          if (part.done) break;
+          total += part.value.byteLength;
+          if (total > 1024) {
+            await reader.cancel();
+            return jsonError(413, "REQUEST_TOO_LARGE");
+          }
+          chunks.push(part.value);
         }
-        chunks.push(part.value);
+        const bytes = new Uint8Array(total);
+        let offset = 0;
+        for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+        try { body = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); }
+        finally { bytes.fill(0); }
+      } finally {
+        for (const chunk of chunks) chunk.fill(0);
       }
-      const bytes = new Uint8Array(total);
-      let offset = 0;
-      for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
-      try { body = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); }
-      finally { bytes.fill(0); for (const chunk of chunks) chunk.fill(0); }
     } catch { return jsonError(400, "INVALID_REQUEST"); }
     if (!body || typeof body !== "object" || Array.isArray(body) ||
         Object.keys(body as object).length !== 2 ||
