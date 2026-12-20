@@ -16,10 +16,28 @@ import { LoginChallenge } from "@/features/auth/login-challenge";
 import { env } from "@/lib/env";
 import { writeExperienceScope } from "@/lib/experience/ask-runtime";
 
+function safeInternalNext(value: string): string | null {
+  if (!value || !value.startsWith("/") || value.startsWith("//") || value.includes("\\\\")) {
+    return null;
+  }
+  try {
+    const target = new URL(value, window.location.origin);
+    if (
+      target.origin !== window.location.origin ||
+      target.username ||
+      target.password ||
+      target.hash
+    ) return null;
+    return target.pathname + target.search;
+  } catch {
+    return null;
+  }
+}
+
 export default function LoginPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const next = searchParams.get("next") || "";
+  const next = safeInternalNext(searchParams.get("next") || "");
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [loading, setLoading] = React.useState(false);
