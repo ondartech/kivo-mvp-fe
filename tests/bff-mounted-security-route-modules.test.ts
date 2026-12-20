@@ -9,7 +9,11 @@ vi.mock("@/lib/server/bff/route-runtime", () => ({ getBffRouteRuntime }));
 import { GET as csrfGet } from "@/app/api/bff/csrf/route";
 import { GET as proxyGet, POST as proxyPost } from "@/app/api/bff/core/[...path]/route";
 import { POST as refreshPost } from "@/app/api/bff/auth/refresh/route";
-import { POST as logoutPost } from "@/app/api/bff/auth/logout/route";\nimport { POST as loginPost } from "@/app/api/bff/auth/login/route";
+import { POST as logoutPost } from "@/app/api/bff/auth/logout/route";
+import { POST as loginPost } from "@/app/api/bff/auth/login/route";
+import { POST as accountLinkStartPost } from "@/app/api/bff/account-link/[provider]/start/route";
+import { GET as accountLinkCallbackGet } from "@/app/api/bff/account-link/[provider]/callback/route";
+import { POST as googleLinkCompletePost } from "@/app/api/bff/account-link/google/complete/route";
 
 describe("mounted BFF security route modules", () => {
   beforeEach(() => getBffRouteRuntime.mockReset());
@@ -83,7 +87,26 @@ describe("mounted BFF security route modules", () => {
     expect(await loginPost(request)).toBe(response);
     expect(login).toHaveBeenCalledWith(request);
   });
-\n  it("returns sanitized no-store 503 when composition fails", async () => {
+
+
+  it("mounts dedicated account-link start, callback and Google completion handlers", async () => {
+    const startRequest = new Request("https://app.getondar.com/api/bff/account-link/google/start", { method: "POST" });
+    const callbackRequest = new Request("https://app.getondar.com/api/bff/account-link/microsoft/callback?code=c&state=s");
+    const completeRequest = new Request("https://app.getondar.com/api/bff/account-link/google/complete?state=s", { method: "POST" });
+    const start = vi.fn().mockResolvedValue(new Response(null, { status: 200 }));
+    const callback = vi.fn().mockResolvedValue(new Response(null, { status: 303 }));
+    const completeGoogle = vi.fn().mockResolvedValue(new Response(null, { status: 200 }));
+    getBffRouteRuntime.mockReturnValue({ accountLink: { start, callback, completeGoogle } });
+
+    expect(await accountLinkStartPost(startRequest, { params: Promise.resolve({ provider: "google" }) })).toBe(await start.mock.results[0]?.value ?? expect.anything());
+    expect(await accountLinkCallbackGet(callbackRequest, { params: Promise.resolve({ provider: "microsoft" }) })).toBeInstanceOf(Response);
+    expect(await googleLinkCompletePost(completeRequest)).toBeInstanceOf(Response);
+    expect(start).toHaveBeenCalledWith(startRequest, "google");
+    expect(callback).toHaveBeenCalledWith(callbackRequest, "microsoft");
+    expect(completeGoogle).toHaveBeenCalledWith(completeRequest);
+  });
+
+  it("returns sanitized no-store 503 when composition fails", async () => {
     getBffRouteRuntime.mockImplementation(() => {
       throw new Error("private configuration diagnostic");
     });
