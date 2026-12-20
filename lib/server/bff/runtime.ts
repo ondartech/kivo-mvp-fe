@@ -72,6 +72,7 @@ export type BffRuntime = {
   revokeSession(
     request: BffRouteRequest,
     response: BffRouteResponse,
+    reason?: BffSessionRevocationReason,
   ): Promise<boolean>;
   dispatch<T>(
     handle: string | null | undefined,
@@ -138,8 +139,8 @@ export function createBffRuntime(
         credentialPayload,
         dependencies,
       ),
-    revokeSession: (request, response) =>
-      revokeBffSessionFromRequest(request, response, dependencies),
+    revokeSession: (request, response, reason) =>
+      revokeBffSessionFromRequest(request, response, dependencies, reason),
     dispatch: (handle, dispatch) =>
       dispatchWithBffSession(handle, dispatchDependencies, dispatch),
   };
