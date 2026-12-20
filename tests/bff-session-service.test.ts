@@ -51,6 +51,12 @@ function makeProtector() {
 
 function makeStore() {
   let saved: BffSessionRecord | null = null;
+  let activeClaim: {
+    sessionId: string;
+    expectedVersion: number;
+    attemptId: string;
+    leaseExpiresAt: string;
+  } | null = null;
   const store: BffSessionStore = {
     create: vi.fn(async (input: CreateBffSession) => {
       const createdAt = NOW.toISOString();
@@ -79,10 +85,59 @@ function makeStore() {
         ? saved
         : null,
     ),
-    replaceCredentials: vi.fn(async (input: ReplaceBffCredentials) => {
-      if (!saved || saved.sessionId !== input.sessionId || saved.version !== input.expectedVersion || saved.revokedAt) {
+    claimRefresh: vi.fn(async (sessionId: string, expectedVersion: number, attemptId: string) => {
+      if (!saved || saved.sessionId !== sessionId || saved.version !== expectedVersion || saved.revokedAt) {
+        return { status: "STALE" as const, leaseExpiresAt: null };
+      }
+      if (activeClaim) {
+        if (Date.parse(activeClaim.leaseExpiresAt) <= NOW.getTime()) {
+          saved = {
+            ...saved,
+            revokedAt: NOW.toISOString(),
+            revocationReason: "refresh_outcome_ambiguous",
+          };
+          activeClaim = null;
+          return { status: "OUTCOME_UNKNOWN" as const, leaseExpiresAt: null };
+        }
+        if (activeClaim.attemptId === attemptId && activeClaim.expectedVersion === expectedVersion) {
+          return { status: "ACQUIRED" as const, leaseExpiresAt: activeClaim.leaseExpiresAt };
+        }
+        return { status: "IN_PROGRESS" as const, leaseExpiresAt: activeClaim.leaseExpiresAt };
+      }
+      activeClaim = {
+        sessionId,
+        expectedVersion,
+        attemptId,
+        leaseExpiresAt: new Date(NOW.getTime() + 30_000).toISOString(),
+      };
+      return { status: "ACQUIRED" as const, leaseExpiresAt: activeClaim.leaseExpiresAt };
+    }),
+    releaseRefresh: vi.fn(async (sessionId: string, expectedVersion: number, attemptId: string) => {
+      if (
+        !activeClaim ||
+        activeClaim.sessionId !== sessionId ||
+        activeClaim.expectedVersion !== expectedVersion ||
+        activeClaim.attemptId !== attemptId
+      ) {
         return false;
       }
+      activeClaim = null;
+      return true;
+    }),
+    replaceCredentials: vi.fn(async (input: ReplaceBffCredentials) => {
+      if (
+        !saved ||
+        saved.sessionId !== input.sessionId ||
+        saved.version !== input.expectedVersion ||
+        saved.revokedAt ||
+        !activeClaim ||
+        activeClaim.sessionId !== input.sessionId ||
+        activeClaim.expectedVersion !== input.expectedVersion ||
+        activeClaim.attemptId !== input.refreshAttemptId
+      ) {
+        return false;
+      }
+      activeClaim = null;
       saved = {
         ...saved,
         credentialEnvelope: input.credentialEnvelope,
@@ -101,7 +156,6 @@ function makeStore() {
       if (!saved || saved.sessionId !== sessionId || saved.version !== expectedVersion || saved.revokedAt) {
         return false;
       }
-      // Activity renewal must not invalidate a concurrent credential-generation CAS.
       saved = {
         ...saved,
         lastActivityAt: NOW.toISOString(),
@@ -117,6 +171,7 @@ function makeStore() {
     revoke: vi.fn(async (sessionId: string, reason: string) => {
       if (!saved || saved.sessionId !== sessionId) return false;
       if (saved.revokedAt) return true;
+      activeClaim = null;
       saved = {
         ...saved,
         version: saved.version + 1,
