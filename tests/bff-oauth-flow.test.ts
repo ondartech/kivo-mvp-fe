@@ -206,6 +206,35 @@ describe("BFF server-side OAuth flow", () => {
     expect(h.dependencies.core.exchange).not.toHaveBeenCalled();
   });
 
+
+  it("rejects an account-link transaction on the generic login callback", async () => {
+    const h = makeHarness();
+    await startBffOAuth("google", h.request, h.response, h.dependencies);
+    vi.mocked(h.dependencies.transactionProtector.open).mockResolvedValue({
+      version: 1,
+      provider: "google",
+      state: STATE,
+      codeVerifier: VERIFIER,
+      redirectUri: CALLBACK,
+      issuedAt: Math.floor(NOW / 1000) - 1,
+      expiresAt: Math.floor(NOW / 1000) + 300,
+      purpose: "ACCOUNT_LINK",
+      bffSessionId: "existing-bff-session",
+      credentialVersion: 2,
+    });
+
+    const outcome = await completeBffOAuth(
+      { provider: "google", code: "account-link-code", state: STATE },
+      h.request,
+      h.response,
+      h.dependencies,
+    );
+
+    expect(outcome).toEqual({ status: "failed", errorCode: "OAUTH_FAILED" });
+    expect(h.dependencies.core.exchange).not.toHaveBeenCalled();
+    expect(h.dependencies.sessions.createSession).not.toHaveBeenCalled();
+  });
+
   it("rejects expired OAuth transactions without calling Core exchange", async () => {
     const h = makeHarness();
     await startBffOAuth("google", h.request, h.response, h.dependencies);
