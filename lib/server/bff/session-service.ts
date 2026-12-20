@@ -333,6 +333,7 @@ export async function readBffCredentialPayload(
       protectionContext(record.sessionId),
     );
     if (!(plaintext instanceof Uint8Array) || plaintext.byteLength === 0) {
+      if (plaintext instanceof Uint8Array) plaintext.fill(0);
       throw new Error("Invalid credential plaintext");
     }
     return plaintext;
