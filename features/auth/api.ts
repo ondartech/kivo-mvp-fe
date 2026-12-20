@@ -151,6 +151,22 @@ export async function loginWithPassword(input: {
   return response.json() as Promise<LoginRes>;
 }
 
+
+export async function signupWithPassword(input: {
+  email: string;
+  password: string;
+}): Promise<{ message?: string }> {
+  return requestPublicJson<{ message?: string }>(
+    "/api/v1/auth/signup",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: input.email, password: input.password }),
+    },
+    "Sign up failed",
+  );
+}
+
 export async function listAuthMethods(): Promise<{ methods: AuthMethod[] }> {
   return requestBffJson<{ methods: AuthMethod[] }>(
     "/api/bff/core/auth/methods",
