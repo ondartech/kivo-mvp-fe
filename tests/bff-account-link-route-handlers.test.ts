@@ -134,6 +134,19 @@ describe("BFF account-link route handlers", () => {
     expect(core.completeMicrosoftLink).not.toHaveBeenCalled();
   });
 
+
+  it("rejects account-link initiation without a valid session-bound CSRF proof", async () => {
+    const { result, core } = handlers();
+    const headers = csrfHeaders();
+    headers["X-Ondar-CSRF"] = "c".repeat(96);
+    const response = await result.start(new Request(
+      "https://app.getondar.com/api/bff/account-link/microsoft/start",
+      { method: "POST", headers },
+    ), "microsoft");
+    expect(response.status).toBe(401);
+    expect(core.startMicrosoftLink).not.toHaveBeenCalled();
+  });
+
   it("rejects a transaction bound to a different BFF session", async () => {
     const { result, core } = handlers({
       open: async () => transaction("microsoft", { bffSessionId: "another-session" }),
