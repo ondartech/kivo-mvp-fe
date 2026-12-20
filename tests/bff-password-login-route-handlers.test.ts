@@ -19,6 +19,7 @@ function request(body = { email: "person@example.com", password: "correct horse"
       "Sec-Fetch-Site": "same-origin",
       "Content-Type": "application/json",
       "X-Ondar-Login-Proof": "p".repeat(32),
+      Cookie: `__Host-ondar-auth-res=${"t".repeat(80)}`,
     },
     body: JSON.stringify(body),
   });
@@ -32,9 +33,11 @@ describe("BFF password login route", () => {
       });
       return { sessionId: "session-1", absoluteExpiresAt: new Date(Date.now() + 3600000).toISOString() };
     });
-    const core = { login: vi.fn(async (input: { loginProof: string | null }) => {
+    const trustedCookie = "n".repeat(80);
+    const core = { login: vi.fn(async (input: { loginProof: string | null; trustedLoginCookie: string | null }) => {
       expect(input.loginProof).toBe("p".repeat(32));
-      return { status: 200, result: LOGIN };
+      expect(input.trustedLoginCookie).toBe("t".repeat(80));
+      return { status: 200, result: LOGIN, trustedLoginCookie: trustedCookie };
     }) };
     const handlers = createBffPasswordLoginRouteHandlers({
       core,
@@ -51,6 +54,7 @@ describe("BFF password login route", () => {
     expect(JSON.stringify(body)).not.toContain("access-secret");
     expect(JSON.stringify(body)).not.toContain("refresh_token");
     expect(response.headers.get("set-cookie")).toContain("HttpOnly");
+    expect(response.headers.get("set-cookie")).toContain("__Host-ondar-auth-res=" + trustedCookie);
     expect(response.headers.get("cache-control")).toContain("no-store");
     expect(createSession).toHaveBeenCalledTimes(1);
     const payload = createSession.mock.calls[0][0] as { credentialPayload: Uint8Array };
