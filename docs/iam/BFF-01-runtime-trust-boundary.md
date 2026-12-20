@@ -236,3 +236,88 @@ The replay HMAC key is a single active secret in the current implementation. Cha
 5. Re-enable workload authentication only after all Core replicas report the same configuration and Redis replay authority is healthy.
 
 This is a security maintenance window, not zero-downtime rotation. Do not rotate this key live under the current single-key implementation. A versioned replay-key ring with atomic multi-key claims would be a separate implementation increment.
+
+
+## IAM-04-046 — Redis replay-authority resilience contract
+
+### Security invariant
+
+The replay store is a security authority. Core may authenticate a workload JWT only after Redis has confirmed a successful atomic SET NX EX claim. Redis timeout, connection failure, pool exhaustion, malformed response, script/command error or ambiguous command outcome must fail closed with the existing non-cacheable 503 response. A timeout is ambiguous: the SET may have committed even if its response was lost. Core must not retry the same claim in a way that could reinterpret an uncertain outcome as a fresh authorization decision. A caller may retry the HTTP request only with a newly issued workload JWT and a fresh jti, subject to the operation's independent idempotency contract.
+
+### Redis deployment requirements before activation
+
+The production Redis service must be selected and certified before workload authentication is enabled. No particular cloud provider or Azure resource is assumed.
+
+1. **Isolation and access**
+   - Use a dedicated Redis deployment for authentication security state, or an equivalently isolated service boundary with separate credentials, ACLs, network policy, capacity and operational ownership.
+   - Require TLS in transit, authenticated ACL users, least-privilege commands/key patterns, private network reachability and managed secret rotation.
+   - Do not expose Redis publicly. Restrict access to approved Core workloads and operator break-glass paths.
+   - Keep the BFF replay key namespace distinct from other admission namespaces and use the existing fixed Redis Cluster hash tag for each atomic key operation.
+
+2. **Data and eviction policy**
+   - Configure maxmemory-policy noeviction. Evicting a live replay key can reopen acceptance of a still-valid JWT.
+   - Set memory headroom and alert before capacity pressure. OOM, write rejection and pool exhaustion are authentication-authority failures, not permission to fall back locally.
+   - Enable persistence and replication according to the selected service's supported durability model. Persistence configuration alone is not proof that acknowledged replay claims survive failover.
+   - Capacity-plan for peak workload JWT issuance rate multiplied by the maximum 930-second replay retention, with headroom for key overhead, concurrent bursts and other explicitly approved admission data.
+
+3. **Consistency and failover**
+   - The required security target is RPO=0 for acknowledged replay claims during an automatic failover if the service is to be described as failover-durable. A Redis primary/replica deployment with asynchronous replication must not be assumed to meet this target.
+   - Redis SET NX gives atomicity on the primary receiving the command. Replication acknowledgements or persistence settings must not be represented as linearizable failover durability without provider-specific evidence and destructive failover tests.
+   - If the selected service cannot prove RPO=0, classify failover as a replay-authority discontinuity. Keep BFF workload authentication unavailable after the failover until the old token population is certainly expired: stop all workload-token issuance, establish the last possible issuance time, then wait at least 930 seconds before restoring BFF workload authentication. If issuance cannot be stopped or the time boundary cannot be established, do not automatically restore authentication; require security operator reconciliation.
+   - A failover event must invalidate readiness for BFF workload authentication until the continuity gate above has been satisfied. This requires an explicit deployment/orchestration integration; the current source does not yet implement a failover signal or readiness gate.
+
+4. **Availability and recovery**
+   - Maintain at least two independent failure domains where the chosen service supports them, but do not trade consistency for availability on the replay path.
+   - Use bounded connection and command timeouts. Current client configuration uses 250 ms connect timeout, 350 ms socket timeout and a 12-connection per-process pool. Validate these against measured latency and peak concurrency; do not increase limits without load and queueing evidence.
+   - Recovery must verify service health, ACL/TLS, write capacity, namespace correctness and Core replica configuration before re-enabling workload authentication.
+   - Do not flush replay namespaces during ordinary recovery. Do not manually delete live replay keys to clear incidents.
+   - Redis restart or failover must not trigger a process-local replay cache fallback.
+
+### Operational telemetry
+
+Emit aggregate, low-cardinality telemetry only. Never log raw JWTs, jti values, HMAC digests, Redis URLs, credentials or full exception text.
+
+Required metrics/events:
+- bff_workload_replay_claim_total{outcome="claimed|replayed|unavailable"}.
+- bff_workload_replay_authority_latency_seconds histogram.
+- bff_workload_replay_authority_pool_exhausted_total.
+- bff_workload_replay_authority_timeout_total.
+- bff_workload_replay_authority_failover_total from the selected Redis service's trusted control-plane signal.
+- bff_workload_auth_readiness{state="ready|blocked"}.
+- Alerts for sustained 503/unavailable outcomes, latency saturation, pool exhaustion, memory pressure, evictions (any eviction is a security incident), replication/failover events and readiness blocks.
+
+Metrics are requirements, not claims of current implementation. The existing verifier returns generic 503 on replay-authority unavailability; dedicated metrics and the failover readiness integration are not yet implemented.
+
+### Failure-mode acceptance matrix
+
+| Scenario | Required Core behavior | Recovery |
+|---|---|---|
+| Redis unavailable before SET | 503, no local fallback | Restore Redis, verify health |
+| SET response timeout / outcome unknown | 503; treat claim outcome as unknown; do not retry same jti | Client obtains a fresh workload JWT; operation idempotency remains authoritative |
+| Pool exhausted / connection limit reached | 503, bounded resource use | Restore capacity; investigate saturation |
+| Redis returns malformed/unsupported result | 503; do not infer success | Investigate service/client compatibility |
+| Primary failover with proven RPO=0 | Continue only after service health and continuity evidence | Operator/platform confirmation |
+| Primary failover without proven RPO=0 | Block BFF workload auth; stop token issuance; wait 930 seconds from last possible issuance | Security operator authorizes restoration |
+| Any live replay-key eviction | Treat as security incident; block BFF workload auth | Incident response and token drain |
+| Replay HMAC mismatch across Core replicas | Fail closed; do not permit mixed trust state | Align configuration, then re-enable |
+
+### Implementation status and next engineering gates
+
+Implemented in source during IAM-04-046:
+- Clamp replay-key TTL to one second at the final accepted expiry/leeway boundary, preventing a valid token at that exact boundary from being misclassified as replay-authority unavailable.
+- Preserve the 960-second upper TTL bound.
+
+Tests authored:
+- One-second fence at the accepted expiry/leeway boundary.
+- Rejection of an excessive replay TTL.
+- Existing 32-caller one-winner concurrency test remains in the suite.
+
+Not implemented or certified:
+- Redis deployment/provisioning, noeviction and capacity configuration.
+- RPO=0 proof or destructive failover tests.
+- Failover signal ingestion and BFF workload-auth readiness gate.
+- Dedicated telemetry and alerts.
+- Load tests for pool sizing/timeouts and memory capacity.
+- Operational runbook execution and security sign-off.
+
+No Redis infrastructure, Azure resources, deployment, migration, merge or test execution is claimed.
