@@ -38,8 +38,13 @@ async function normalizeRequest(
       init: { ...init, method, headers, body },
     };
   }
+  const raw = input.toString();
+  const baseOrigin =
+    typeof window !== "undefined" && raw.startsWith("/api/bff/core/")
+      ? window.location.origin
+      : CORE_API_ORIGIN;
   return {
-    url: new URL(input.toString(), CORE_API_ORIGIN),
+    url: new URL(raw, baseOrigin),
     init: {
       ...init,
       method: (init.method ?? "GET").toUpperCase(),
