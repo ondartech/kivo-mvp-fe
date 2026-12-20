@@ -79,7 +79,7 @@ async function requestPublicJson<T>(
  * PKCE verifier, callback binding, code exchange and session creation.
  */
 export async function startOAuth(provider: OAuthProvider): Promise<OAuthStartRes> {
-  return { authorization_url: `/api/auth/${provider}/start` };
+  return { authorization_url: `/api/bff/oauth/${provider}/start` };
 }
 
 export async function beginOAuth(
