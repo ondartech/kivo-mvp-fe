@@ -8,6 +8,8 @@ function validDependencies() {
     create: vi.fn(),
     findActiveByDigest: vi.fn(),
     replaceCredentials: vi.fn(),
+    claimRefresh: vi.fn(),
+    releaseRefresh: vi.fn(),
     touch: vi.fn(),
     revoke: vi.fn(),
     admitDispatch: vi.fn(),
