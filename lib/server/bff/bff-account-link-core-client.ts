@@ -158,17 +158,23 @@ export function createBffAccountLinkCoreClient(options: Options): BffAccountLink
       if (!bounded(bearer, 1, 16_384)) throw new BffAccountLinkCoreClientError();
       headers.set("Authorization", `Bearer ${bearer}`);
     }
-    if (body) headers.set("Content-Type", "application/json");
+    let requestBody: Buffer | null = null;
+    if (body) {
+      headers.set("Content-Type", "application/json");
+      requestBody = Buffer.from(JSON.stringify(body), "utf8");
+    }
     let response: Response;
     try {
       response = await requestFetch(new URL(path, origin), {
-        method, headers, ...(body ? { body: JSON.stringify(body) } : {}),
+        method, headers, ...(requestBody ? { body: requestBody } : {}),
         cache: "no-store", credentials: "omit", redirect: "error",
         signal: AbortSignal.timeout(timeoutMs),
       });
     } catch {
+      requestBody?.fill(0);
       throw new BffAccountLinkCoreClientError();
     }
+    requestBody?.fill(0);
     if (!response.ok) throw await readError(response);
     return readJson(response);
   }
