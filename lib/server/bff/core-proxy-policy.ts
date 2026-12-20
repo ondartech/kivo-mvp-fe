@@ -30,10 +30,7 @@ const AUTH_PROFILE_PROXY_PATHS = new Set([
   "/api/v1/auth/methods",
 ]);
 const AUTH_ACCOUNT_MANAGEMENT_PROXY_PATHS = new Set([
-  "/api/v1/auth/google/link",
   "/api/v1/auth/google/unlink",
-  "/api/v1/auth/microsoft/link/start",
-  "/api/v1/auth/microsoft/link",
   "/api/v1/auth/microsoft/unlink",
 ]);
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
