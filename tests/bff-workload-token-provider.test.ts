@@ -143,3 +143,33 @@ describe("provider-neutral BFF workload token provider", () => {
     );
   });
 });
+
+
+  it("includes the configured verification key ID in the JOSE header", async () => {
+    const provider = createBffWorkloadTokenProvider({
+      issuer: "issuer",
+      audience: "audience",
+      subject: "subject",
+      algorithm: "RS256",
+      keyId: "active-2026-12",
+      signer: { sign: async () => new Uint8Array(256).fill(1) },
+      now: () => 1_800_000_000,
+    });
+    const token = await provider.issueAccessToken("bff.session.lookup");
+    expect(decodePart(token.split(".")[0])).toEqual({
+      alg: "RS256",
+      typ: "JWT",
+      kid: "active-2026-12",
+    });
+  });
+
+  it("rejects malformed configured verification key IDs", () => {
+    expect(() => createBffWorkloadTokenProvider({
+      issuer: "issuer",
+      audience: "audience",
+      subject: "subject",
+      algorithm: "RS256",
+      keyId: "bad key id",
+      signer: { sign: async () => new Uint8Array(256).fill(1) },
+    })).toThrow(BffWorkloadTokenIssuanceError);
+  });
