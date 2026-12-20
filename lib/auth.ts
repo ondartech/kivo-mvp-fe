@@ -58,14 +58,14 @@ async function refreshServerSession(
     throw new Error("Authentication service is temporarily unavailable");
   }
 
-  let csrfToken = cookieStore.get(BFF_CSRF_COOKIE_NAME)?.value ?? "";
-  if (!/^[A-Za-z0-9_-]{96}$/.test(csrfToken)) {
-    const setCookie = csrfBootstrap.headers.get("set-cookie") ?? "";
-    const first = setCookie.split(";", 1)[0];
-    const separator = first.indexOf("=");
-    if (separator > 0 && first.slice(0, separator) === BFF_CSRF_COOKIE_NAME) {
-      csrfToken = first.slice(separator + 1);
-    }
+  let csrfToken = "";
+  const setCookie = csrfBootstrap.headers.get("set-cookie") ?? "";
+  const first = setCookie.split(";", 1)[0];
+  const separator = first.indexOf("=");
+  if (separator > 0 && first.slice(0, separator) === BFF_CSRF_COOKIE_NAME) {
+    csrfToken = first.slice(separator + 1);
+  } else {
+    csrfToken = cookieStore.get(BFF_CSRF_COOKIE_NAME)?.value ?? "";
   }
   if (!/^[A-Za-z0-9_-]{96}$/.test(csrfToken)) {
     throw new Error("Authentication request verification is unavailable");
