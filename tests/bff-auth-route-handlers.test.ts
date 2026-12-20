@@ -8,6 +8,7 @@ import { serializeBffCredentialPayload } from "@/lib/server/bff/credential-paylo
 import { createBffAuthRouteHandlers } from "@/lib/server/bff/bff-auth-route-handlers";
 import type { BffRuntime } from "@/lib/server/bff/runtime";
 import type { BffSessionRecord } from "@/lib/server/bff/session-contract";
+import type { BffRouteResponse } from "@/lib/server/bff/session-route-boundary";
 
 const ORIGIN = "https://app.getondar.com";
 const SESSION_ID = "11111111-1111-4111-8111-111111111111";
@@ -84,8 +85,15 @@ function makeHandlers(overrides: {
       capturedReplacement = Buffer.from(payload);
       return overrides.replaceResult ?? true;
     }),
-    revokeSession: vi.fn(async (_request: unknown, _response: unknown, reason = "logout") => {
+    revokeSession: vi.fn(async (_request: unknown, response: unknown, reason = "logout") => {
       events.push(`revoke:${reason}`);
+      (response as BffRouteResponse).cookies.set("__Host-ondar_session", "", {
+        httpOnly: true,
+        secure: true,
+        sameSite: "lax",
+        path: "/",
+        maxAge: 0,
+      });
       return true;
     }),
     dispatch: vi.fn(async (_handle: string | null, callback: (input: {
