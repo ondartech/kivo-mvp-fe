@@ -302,7 +302,7 @@ function serializeCredentialPayload(
     login.access_token.length > 16384 ||
     typeof login.refresh_token !== "string" ||
     login.refresh_token.length < 43 ||
-    login.refresh_token.length > 512 ||
+    login.refresh_token.length > 128 ||
     !Number.isSafeInteger(login.expires_in) ||
     login.expires_in < 1 ||
     login.expires_in > 3600 ||
