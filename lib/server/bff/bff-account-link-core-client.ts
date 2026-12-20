@@ -1,0 +1,175 @@
+import type { BffOAuthProvider } from "@/lib/server/bff/oauth-flow";
+
+export type BffAccountLinkStart = {
+  authorization_url: string;
+  state: string;
+  code_verifier: string;
+};
+
+export type BffAccountLinkCoreClient = {
+  startGoogleLink(redirectUri: string): Promise<BffAccountLinkStart>;
+  completeGoogleLink(input: {
+    accessToken: string;
+    password: string;
+    code: string;
+    state: string;
+    codeVerifier: string;
+    redirectUri: string;
+  }): Promise<{ message: string }>;
+  startMicrosoftLink(accessToken: string): Promise<BffAccountLinkStart>;
+  completeMicrosoftLink(input: {
+    accessToken: string;
+    code: string;
+    state: string;
+    codeVerifier: string;
+  }): Promise<{ message: string }>;
+};
+
+type FetchLike = (input: URL, init: RequestInit) => Promise<Response>;
+type Options = { baseUrl: string; fetch?: FetchLike; timeoutMs?: number };
+const MAX_RESPONSE_BYTES = 32 * 1024;
+
+export class BffAccountLinkCoreClientError extends Error {
+  constructor() {
+    super("Core account-link operation is temporarily unavailable");
+    this.name = "BffAccountLinkCoreClientError";
+  }
+}
+
+function bounded(value: unknown, min: number, max: number): value is string {
+  return typeof value === "string" && value.length >= min && value.length <= max;
+}
+
+function baseUrl(value: string): URL {
+  let url: URL;
+  try { url = new URL(value); } catch { throw new BffAccountLinkCoreClientError(); }
+  const localHttp = url.protocol === "http:" &&
+    (url.hostname === "localhost" || url.hostname === "127.0.0.1");
+  if ((url.protocol !== "https:" && !localHttp) || url.username || url.password ||
+      (url.pathname !== "/" && url.pathname !== "") || url.search || url.hash) {
+    throw new BffAccountLinkCoreClientError();
+  }
+  url.pathname = "";
+  return url;
+}
+
+async function readJson(response: Response): Promise<unknown> {
+  const declared = response.headers.get("content-length");
+  if (declared !== null && (!/^\\d+$/.test(declared) || Number(declared) > MAX_RESPONSE_BYTES)) {
+    throw new BffAccountLinkCoreClientError();
+  }
+  if (!response.body) throw new BffAccountLinkCoreClientError();
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const part = await reader.read();
+      if (part.done) break;
+      total += part.value.byteLength;
+      if (total > MAX_RESPONSE_BYTES) {
+        try { await reader.cancel(); } catch { /* bounded response failure */ }
+        throw new BffAccountLinkCoreClientError();
+      }
+      chunks.push(part.value);
+    }
+  } catch {
+    throw new BffAccountLinkCoreClientError();
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  try {
+    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) as unknown;
+  } catch {
+    throw new BffAccountLinkCoreClientError();
+  } finally {
+    bytes.fill(0);
+    for (const chunk of chunks) chunk.fill(0);
+  }
+}
+
+function parseStart(value: unknown): BffAccountLinkStart {
+  if (!value || typeof value !== "object") throw new BffAccountLinkCoreClientError();
+  const item = value as Record<string, unknown>;
+  if (!bounded(item.authorization_url, 1, 8192) ||
+      !bounded(item.state, 32, 512) ||
+      !bounded(item.code_verifier, 43, 128)) {
+    throw new BffAccountLinkCoreClientError();
+  }
+  return {
+    authorization_url: item.authorization_url,
+    state: item.state,
+    code_verifier: item.code_verifier,
+  };
+}
+
+function parseMessage(value: unknown): { message: string } {
+  if (!value || typeof value !== "object") throw new BffAccountLinkCoreClientError();
+  const message = (value as Record<string, unknown>).message;
+  if (!bounded(message, 1, 240)) throw new BffAccountLinkCoreClientError();
+  return { message };
+}
+
+/** Server-only adapter for Core's existing authenticated identity-link APIs. */
+export function createBffAccountLinkCoreClient(options: Options): BffAccountLinkCoreClient {
+  const origin = baseUrl(options.baseUrl);
+  const requestFetch = options.fetch ?? fetch;
+  const timeoutMs = options.timeoutMs ?? 10_000;
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 30_000) {
+    throw new BffAccountLinkCoreClientError();
+  }
+
+  async function request(path: string, method: "GET" | "POST", bearer?: string,
+    body?: Record<string, string>): Promise<unknown> {
+    const headers = new Headers({ Accept: "application/json" });
+    if (bearer) {
+      if (!bounded(bearer, 1, 16_384)) throw new BffAccountLinkCoreClientError();
+      headers.set("Authorization", `Bearer ${bearer}`);
+    }
+    if (body) headers.set("Content-Type", "application/json");
+    let response: Response;
+    try {
+      response = await requestFetch(new URL(path, origin), {
+        method, headers, ...(body ? { body: JSON.stringify(body) } : {}),
+        cache: "no-store", credentials: "omit", redirect: "error",
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } catch {
+      throw new BffAccountLinkCoreClientError();
+    }
+    if (!response.ok) {
+      try { await response.body?.cancel(); } catch { /* no retry */ }
+      throw new BffAccountLinkCoreClientError();
+    }
+    return readJson(response);
+  }
+
+  return Object.freeze({
+    async startGoogleLink(redirectUri) {
+      if (!bounded(redirectUri, 1, 2048)) throw new BffAccountLinkCoreClientError();
+      return parseStart(await request(
+        `/api/v1/auth/google/start?redirect_uri=${encodeURIComponent(redirectUri)}`, "GET",
+      ));
+    },
+    async completeGoogleLink(input) {
+      if (!bounded(input.password, 8, 128) || !bounded(input.code, 1, 4096) ||
+          !bounded(input.state, 32, 512) || !bounded(input.codeVerifier, 43, 128) ||
+          !bounded(input.redirectUri, 1, 2048)) throw new BffAccountLinkCoreClientError();
+      return parseMessage(await request("/api/v1/auth/google/link", "POST", input.accessToken, {
+        password: input.password, code: input.code, state: input.state,
+        code_verifier: input.codeVerifier, redirect_uri: input.redirectUri,
+      }));
+    },
+    async startMicrosoftLink(accessToken) {
+      return parseStart(await request("/api/v1/auth/microsoft/link/start", "GET", accessToken));
+    },
+    async completeMicrosoftLink(input) {
+      if (!bounded(input.code, 1, 4096) || !bounded(input.state, 32, 512) ||
+          !bounded(input.codeVerifier, 43, 128)) throw new BffAccountLinkCoreClientError();
+      return parseMessage(await request("/api/v1/auth/microsoft/link", "POST", input.accessToken, {
+        code: input.code, state: input.state, code_verifier: input.codeVerifier,
+      }));
+    },
+  });
+}
