@@ -346,3 +346,83 @@ Core now exposes an explicit operator-controlled recovery block for BFF workload
 This is an operator-enforced safety latch, not an automatic failover detector. The current implementation does not ingest Redis control-plane events, persist a failover incident, or independently enforce the 930-second timer. Deployment automation and the trusted Redis provider signal remain necessary to make blocking automatic and tamper-resistant. Until that integration is delivered, the organization must not claim automatic failover-aware recovery.
 
 Tests authored for: request rejection while blocked, disabled-profile precedence, and /ready returning 503 while DB is healthy but workload authentication is blocked. Tests have NOT been executed.
+
+## IAM-04-048 — Trusted replay-authority discontinuity signal contract
+
+### Scope and implementation boundary
+
+The Core recovery gate from IAM-04-047 is the enforcement latch. This increment defines the trusted event and durable recovery protocol that must drive that latch. It does not claim a live Redis-provider integration: the deployment platform and Redis service are not yet provisioned, and no provider event source or authenticated delivery identity can currently be verified.
+
+The signal path must be independent of the Redis replay authority it protects. It must not use the affected Redis instance for event deduplication, incident persistence, or recovery-state reads.
+
+### Event contract
+
+A replay-authority discontinuity event is a signed, bounded, schema-versioned message with:
+
+| Field | Requirement |
+|---|---|
+| event_id | Canonical UUID; globally unique per source event |
+| event_type | REDIS_FAILOVER, REPLICATION_CONTINUITY_LOST, REPLAY_KEY_EVICTION, AUTHORITY_DATA_LOSS, or AUTHORITY_HEALTH_UNKNOWN |
+| event_version | Integer schema version; initially 1 |
+| source_id | Registered Redis service/cluster identity |
+| occurred_at | UTC timestamp with explicit timezone |
+| observed_at | UTC timestamp with explicit timezone |
+| continuity | PROVEN_RPO_ZERO, NOT_PROVEN, or LOST |
+| provider_event_ref | Bounded provider event reference; no secrets |
+| evidence_digest | SHA-256 digest of the provider evidence bundle |
+| signature | HMAC-SHA-256 over the canonical event envelope, using a dedicated event-ingress key |
+
+The ingress must reject unknown schema versions, unknown source IDs, invalid signatures, stale/future timestamps outside configured skew, oversized bodies, malformed identifiers, and duplicate event IDs. Event signatures must use constant-time comparison. Key material must be separate from workload JWT signing, replay-key HMAC, tenant JWT, and control-plane bootstrap secrets. No event payload may carry credentials or raw Redis key values.
+
+### State machine
+
+The durable recovery authority must represent these states:
+
+- READY — no unresolved replay-authority incident.
+- BLOCKED — a discontinuity event has been accepted; workload authentication is denied.
+- DRAINING — token issuance is stopped and the last possible issuance boundary is being established.
+- WAITING — RPO=0 continuity is not proven; the minimum 930-second drain interval has not elapsed.
+- RECONCILIATION_REQUIRED — the boundary or evidence is incomplete, conflicting, or unknown.
+- RESTORE_APPROVAL_REQUIRED — the wait has elapsed and evidence is ready for operator review.
+- RESTORED — an authorized operator approved restoration and the recovery gate has been cleared.
+
+Any new discontinuity event from any non-terminal state returns the incident to BLOCKED and starts a new recovery evaluation. Duplicate delivery of the same event is idempotent and must not create a second incident or move the state backwards.
+
+### Durable incident record
+
+The authoritative database record must include incident UUID, event ID, source ID, event type, continuity classification, event/observation timestamps, evidence digest/reference, first accepted timestamp, last possible token issuance timestamp (nullable until established), not-before restoration timestamp (nullable until established), state, state version, operator decision identity, decision timestamp, decision rationale, and immutable audit correlation identifiers.
+
+Event receipt and BLOCKED state transition must commit atomically before the ingress acknowledges the event. If durable persistence is unavailable, return failure and keep the process-local recovery latch blocked; do not acknowledge or continue authentication as ready. On process startup, the service must load the durable state before advertising BFF workload-auth readiness. A database read failure must leave workload authentication blocked.
+
+### Signal transport and replica convergence
+
+The event receiver must authenticate a dedicated provider identity over TLS and verify the signed envelope. Network source allowlisting is defense in depth, not authentication. Delivery must be retried until acknowledged. Each Core replica must converge on the durable recovery state through a trusted, bounded-latency mechanism; an individual replica must never clear its local block merely because its own process restarted or its Redis connection recovered.
+
+The current Core /ready check and static configuration latch are not a replica-convergence protocol. Production activation requires a durable state reader plus a tested distribution/refresh mechanism with a maximum stale-state bound. If a replica cannot prove that its recovery-state view is current, it must report not-ready and reject BFF workload authentication.
+
+### Restoration authorization
+
+A provider event cannot clear a recovery incident. Restoration requires:
+1. Verified source/cluster identity and evidence of current replay-authority health.
+2. Confirmed token-issuer drain and last possible issuance boundary.
+3. For NOT_PROVEN or LOST continuity, expiry of the full 930-second interval after that boundary.
+4. Evidence that all Core replicas observe the same incident/state version.
+5. A separate authorized security-operator decision with strong authentication, reason code, bounded justification and immutable audit record.
+6. A compare-and-swap state transition against the incident state version. Concurrent or stale approvals must fail.
+
+If the last possible issuance time is unknown, state remains RECONCILIATION_REQUIRED. No timer may be inferred from event receipt time as a substitute for the actual issuance boundary.
+
+### Acceptance criteria
+
+- Valid signed discontinuity event atomically creates/updates durable incident and blocks workload authentication.
+- Invalid, replayed, stale, malformed or unregistered-source events are rejected without state mutation.
+- Duplicate event delivery is idempotent.
+- DB failure, stale replica state, event-source outage and unknown continuity all fail closed.
+- A provider event cannot restore authentication.
+- The 930-second interval is calculated from the recorded last possible issuance boundary, not from event receipt.
+- Concurrent operator approvals are serialized by state-version compare-and-swap.
+- All transitions are auditable without storing secrets or raw replay identifiers.
+
+### Deployment dependency
+
+The provider-specific event adapter, independent durable state store, replica-convergence mechanism, operator approval identity, and destructive failover/replay tests remain unimplemented. The Azure environment has not been provisioned. Until these dependencies are delivered and certified, the operator-controlled configuration latch remains the only available recovery control and automatic failover-aware readiness must not be claimed.
