@@ -72,6 +72,7 @@ export function createBffWorkloadTokenProvider(
     !validIdentityClaim(options.audience, 255) ||
     !validIdentityClaim(options.subject, 255) ||
     (options.algorithm !== "RS256" && options.algorithm !== "PS256") ||
+    (options.keyId !== undefined && (typeof options.keyId !== "string" || !/^[A-Za-z0-9._-]{1,64}$/.test(options.keyId))) ||
     !options.signer ||
     typeof options.signer.sign !== "function"
   ) {
