@@ -5,6 +5,7 @@ import { redirect, notFound } from "next/navigation";
 
 import { getBffRouteRuntime } from "@/lib/server/bff/route-runtime";
 import { BFF_SESSION_COOKIE_NAME } from "@/lib/server/bff/session-contract";
+import { BFF_CSRF_COOKIE_NAME } from "@/lib/server/bff/csrf-protection";
 
 export type AuthenticatedUser = {
   id: string;
@@ -23,6 +24,69 @@ export type AuthenticatedSession = {
   user: AuthenticatedUser;
   memberships: AuthenticatedMembership[];
 };
+
+async function isAuthenticationExpired(response: Response): Promise<boolean> {
+  if (response.status !== 401) return false;
+  try {
+    const payload: unknown = await response.clone().json();
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) return false;
+    const detail = (payload as Record<string, unknown>).detail;
+    return !!detail && typeof detail === "object" && !Array.isArray(detail) &&
+      (detail as Record<string, unknown>).code === "AUTHENTICATION_EXPIRED";
+  } catch {
+    return false;
+  }
+}
+
+async function refreshServerSession(
+  runtime: ReturnType<typeof getBffRouteRuntime>,
+  handle: string,
+  cookieStore: Awaited<ReturnType<typeof cookies>>,
+): Promise<boolean> {
+  const origin = process.env.BFF_ALLOWED_ORIGINS?.split(",")[0];
+  if (!origin) throw new Error("Authentication service is not configured");
+  const parsedOrigin = new URL(origin);
+  if (parsedOrigin.origin !== origin) throw new Error("Authentication service is not configured");
+
+  const cookieHeader = `${BFF_SESSION_COOKIE_NAME}=${handle}`;
+  const csrfBootstrap = await runtime.proxy.csrf(new Request(
+    "https://ondar.invalid/api/bff/csrf",
+    { method: "GET", headers: { Cookie: cookieHeader, "Sec-Fetch-Site": "same-origin" } },
+  ));
+  if (csrfBootstrap.status !== 204) {
+    if (csrfBootstrap.status === 401) return false;
+    throw new Error("Authentication service is temporarily unavailable");
+  }
+
+  let csrfToken = cookieStore.get(BFF_CSRF_COOKIE_NAME)?.value ?? "";
+  if (!/^[A-Za-z0-9_-]{96}$/.test(csrfToken)) {
+    const setCookie = csrfBootstrap.headers.get("set-cookie") ?? "";
+    const first = setCookie.split(";", 1)[0];
+    const separator = first.indexOf("=");
+    if (separator > 0 && first.slice(0, separator) === BFF_CSRF_COOKIE_NAME) {
+      csrfToken = first.slice(separator + 1);
+    }
+  }
+  if (!/^[A-Za-z0-9_-]{96}$/.test(csrfToken)) {
+    throw new Error("Authentication request verification is unavailable");
+  }
+
+  const refresh = await runtime.auth.refresh(new Request(
+    "https://ondar.invalid/api/bff/auth/refresh",
+    {
+      method: "POST",
+      headers: {
+        Cookie: `${cookieHeader}; ${BFF_CSRF_COOKIE_NAME}=${csrfToken}`,
+        Origin: origin,
+        "Sec-Fetch-Site": "same-origin",
+        "X-Ondar-CSRF": csrfToken,
+      },
+    },
+  ));
+  if (refresh.status === 204) return true;
+  if (refresh.status === 401) return false;
+  throw new Error("Authentication refresh is temporarily unavailable");
+}
 
 function parseSession(value: unknown): AuthenticatedSession | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
@@ -78,7 +142,7 @@ export async function getSession(): Promise<AuthenticatedSession | null> {
   if (!handle) return null;
 
   const runtime = getBffRouteRuntime();
-  const request = new Request(
+  const request = () => new Request(
     "https://ondar.invalid/api/bff/core/auth/me",
     {
       method: "GET",
@@ -88,7 +152,12 @@ export async function getSession(): Promise<AuthenticatedSession | null> {
       },
     },
   );
-  const response = await runtime.proxy.handle(request, ["auth", "me"]);
+  let response = await runtime.proxy.handle(request(), ["auth", "me"]);
+  if (await isAuthenticationExpired(response)) {
+    const refreshed = await refreshServerSession(runtime, handle, cookieStore);
+    if (!refreshed) return null;
+    response = await runtime.proxy.handle(request(), ["auth", "me"]);
+  }
   if (response.status === 401) return null;
   if (!response.ok) {
     throw new Error("Authentication service is temporarily unavailable");
