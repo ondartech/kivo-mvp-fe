@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import type {
   BffSessionWorkloadRole,
   BffWorkloadTokenProvider,
@@ -105,6 +107,7 @@ export function createBffWorkloadTokenProvider(
           iat: now,
           exp: now + ttlSeconds,
           token_use: "bff_workload_access",
+          jti: randomUUID(),
           roles: [role],
         });
         const signingInput = Buffer.from(`${header}.${payload}`, "utf8");
