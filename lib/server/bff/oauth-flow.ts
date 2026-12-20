@@ -355,7 +355,12 @@ export async function startBffOAuth(
   validateProvider(providerValue);
   const callbackUrl = validateCallbackUri(dependencies.callbackUris[providerValue]);
   const requestOrigin = request.headers?.get("origin");
-  if (!requestOrigin || requestOrigin !== callbackUrl.origin) {
+  const fetchSite = request.headers?.get("sec-fetch-site");
+  if (
+    !requestOrigin ||
+    requestOrigin !== callbackUrl.origin ||
+    (fetchSite !== null && fetchSite !== undefined && fetchSite !== "same-origin")
+  ) {
     throw new BffOAuthFlowError();
   }
   const callbackUri = callbackUrl.toString();
