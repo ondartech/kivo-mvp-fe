@@ -175,18 +175,29 @@ export async function listAuthMethods(): Promise<{ methods: AuthMethod[] }> {
   );
 }
 
-export async function linkGoogleAccount(_params: {
-  password: string;
-  code: string;
-  state: string;
-  code_verifier?: string;
-  redirect_uri?: string;
-}): Promise<{ message: string }> {
-  throw new AuthApiError(
-    "Account linking requires the server-side OAuth handoff and is not exposed through the generic proxy",
-    503,
-    "OAUTH_SERVER_HANDOFF_REQUIRED",
+export async function startGoogleAccountLink(): Promise<{ authorization_url: string }> {
+  return requestBffJson<{ authorization_url: string }>(
+    "/api/bff/account-link/google/start",
+    { method: "POST" },
+    "Failed to start Google account linking",
   );
+}
+
+export async function linkGoogleAccount(input: {
+  password: string;
+  state: string;
+}): Promise<{ message: string }> {
+  if (!input || typeof input.password !== "string" || typeof input.state !== "string") {
+    throw new AuthApiError("Invalid account-link request", 400, "INVALID_REQUEST");
+  }
+  const url = `/api/bff/account-link/google/complete?state=${encodeURIComponent(input.state)}`;
+  const response = await fetchWithBff(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ password: input.password }),
+  });
+  if (!response.ok) throw await parseAuthError(response, "Failed to link Google account");
+  return response.json() as Promise<{ message: string }>;
 }
 
 export async function unlinkGoogleAccount(): Promise<{ message: string }> {
@@ -197,18 +208,15 @@ export async function unlinkGoogleAccount(): Promise<{ message: string }> {
   );
 }
 
-export async function linkMicrosoftAccount(_params: {
-  password: string;
-  code: string;
-  state: string;
-  code_verifier: string;
-}): Promise<{ message: string }> {
-  throw new AuthApiError(
-    "Account linking requires the server-side OAuth handoff and is not exposed through the generic proxy",
-    503,
-    "OAUTH_SERVER_HANDOFF_REQUIRED",
+export async function linkMicrosoftAccount(): Promise<{ authorization_url: string }> {
+  return requestBffJson<{ authorization_url: string }>(
+    "/api/bff/account-link/microsoft/start",
+    { method: "POST" },
+    "Failed to start Microsoft account linking",
   );
 }
+
+export const startMicrosoftAccountLink = linkMicrosoftAccount;
 
 export async function unlinkMicrosoftAccount(): Promise<{ message: string }> {
   return requestBffJson<{ message: string }>(
