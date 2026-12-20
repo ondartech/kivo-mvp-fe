@@ -79,10 +79,14 @@ async function admitBffDispatch(
       dispatchId,
     });
   } catch {
+    credentialPayload.fill(0);
     throw new BffSessionStoreUnavailableError();
   }
 
-  if (!admitted) return null;
+  if (!admitted) {
+    credentialPayload.fill(0);
+    return null;
+  }
 
   return {
     receipt: {
