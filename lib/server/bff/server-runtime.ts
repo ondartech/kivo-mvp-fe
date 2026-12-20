@@ -52,7 +52,7 @@ function assertDistinctKeyMaterial(options: BffServerRuntimeOptions): void {
 export type BffServerRuntimeOptions = {
   coreBaseUrl: string;
   callbackUris: Record<BffOAuthProvider, string>;
-  accountLinkCallbackUris: Record<BffOAuthProvider, string>;
+  accountLinkCallbackUris?: Record<BffOAuthProvider, string>;
   lookupKey: Uint8Array;
   csrfKey: Uint8Array;
   allowedOrigins: readonly string[];
@@ -171,7 +171,7 @@ export function createBffServerRuntime(options: BffServerRuntimeOptions): {
     sessions,
     core: accountLinkCore,
     transactionProtector,
-    callbackUris: options.accountLinkCallbackUris,
+    callbackUris: options.accountLinkCallbackUris ?? { google: "", microsoft: "" },
     allowedOrigins: options.allowedOrigins,
     csrfKey: options.csrfKey,
     now: options.now ? () => options.now!().getTime() : undefined,
