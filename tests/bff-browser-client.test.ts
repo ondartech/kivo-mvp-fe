@@ -174,6 +174,41 @@ describe("BFF browser client", () => {
     expect(logoutInit?.method).toBe("POST");
   });
 
+
+  it("allows only same-origin account-link endpoints and attaches CSRF proof", async () => {
+    const documentMock = { cookie: "" };
+    vi.stubGlobal("document", documentMock);
+    vi.stubGlobal("window", { location: { origin: ORIGIN } });
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (input.toString() === "/api/bff/csrf") {
+        documentMock.cookie = `__Host-ondar_csrf=${TOKEN}`;
+        return new Response(null, { status: 204 });
+      }
+      return new Response(JSON.stringify({ authorization_url: "https://accounts.google.com/o/oauth2/v2/auth" }), { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const response = await fetchWithBff("/api/bff/account-link/google/start", { method: "POST" });
+
+    expect(response.status).toBe(200);
+    const request = fetchMock.mock.calls[1][0] as Request;
+    expect(request.url).toBe(`${ORIGIN}/api/bff/account-link/google/start`);
+    expect(request.headers.get("X-Ondar-CSRF")).toBe(TOKEN);
+    expect(request.headers.get("Authorization")).toBeNull();
+    expect(request.headers.get("Cookie")).toBeNull();
+  });
+
+  it("rejects lookalike account-link paths", async () => {
+    vi.stubGlobal("document", { cookie: `__Host-ondar_csrf=${TOKEN}` });
+    vi.stubGlobal("window", { location: { origin: ORIGIN } });
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(fetchWithBff("/api/bff/account-link.evil/start", { method: "POST" }))
+      .rejects.toBeInstanceOf(BffBrowserRequestError);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("refuses external URLs before reading or disclosing the CSRF token", async () => {
     vi.stubGlobal("document", { cookie: `__Host-ondar_csrf=${TOKEN}` });
     vi.stubGlobal("window", { location: { origin: ORIGIN } });
