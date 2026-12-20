@@ -10,6 +10,7 @@ import {
 import { createBffCoreProxy, type BffCoreProxy } from "@/lib/server/bff/core-proxy";
 import { createBffOAuthCoreClient } from "@/lib/server/bff/oauth-core-client";
 import { createBffAccountLinkCoreClient } from "@/lib/server/bff/bff-account-link-core-client";
+import { createBffAccountLinkRouteHandlers } from "@/lib/server/bff/bff-account-link-route-handlers";
 import { createBffOAuthRouteHandlers } from "@/lib/server/bff/oauth-route-handlers";
 import { createAesGcmOAuthTransactionProtector } from "@/lib/server/bff/oauth-transaction-protector";
 import type { BffOAuthProvider } from "@/lib/server/bff/oauth-flow";
@@ -51,6 +52,7 @@ function assertDistinctKeyMaterial(options: BffServerRuntimeOptions): void {
 export type BffServerRuntimeOptions = {
   coreBaseUrl: string;
   callbackUris: Record<BffOAuthProvider, string>;
+  accountLinkCallbackUris: Record<BffOAuthProvider, string>;
   lookupKey: Uint8Array;
   csrfKey: Uint8Array;
   allowedOrigins: readonly string[];
@@ -84,6 +86,7 @@ export function createBffServerRuntime(options: BffServerRuntimeOptions): {
   proxy: BffCoreProxy;
   passwordLogin: ReturnType<typeof createBffPasswordLoginRouteHandlers>;
   accountLinkCore: ReturnType<typeof createBffAccountLinkCoreClient>;
+  accountLink: ReturnType<typeof createBffAccountLinkRouteHandlers>;
 } {
   if (
     !options ||
@@ -164,6 +167,16 @@ export function createBffServerRuntime(options: BffServerRuntimeOptions): {
     now: options.now ? () => options.now!().getTime() : undefined,
   });
 
+  const accountLink = createBffAccountLinkRouteHandlers({
+    sessions,
+    core: accountLinkCore,
+    transactionProtector,
+    callbackUris: options.accountLinkCallbackUris,
+    allowedOrigins: options.allowedOrigins,
+    csrfKey: options.csrfKey,
+    now: options.now ? () => options.now!().getTime() : undefined,
+  });
+
   const oauth = createBffOAuthRouteHandlers({
     core: oauthCore,
     transactionProtector,
@@ -172,5 +185,5 @@ export function createBffServerRuntime(options: BffServerRuntimeOptions): {
     now: options.now ? () => options.now!().getTime() : undefined,
   });
 
-  return Object.freeze({ sessions, oauth, auth, proxy, passwordLogin, accountLinkCore });
+  return Object.freeze({ sessions, oauth, auth, proxy, passwordLogin, accountLinkCore, accountLink });
 }
