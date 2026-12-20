@@ -9,6 +9,7 @@ import {
 } from "@/lib/server/bff/bff-core-session-client";
 import { createBffCoreProxy, type BffCoreProxy } from "@/lib/server/bff/core-proxy";
 import { createBffOAuthCoreClient } from "@/lib/server/bff/oauth-core-client";
+import { createBffAccountLinkCoreClient } from "@/lib/server/bff/bff-account-link-core-client";
 import { createBffOAuthRouteHandlers } from "@/lib/server/bff/oauth-route-handlers";
 import { createAesGcmOAuthTransactionProtector } from "@/lib/server/bff/oauth-transaction-protector";
 import type { BffOAuthProvider } from "@/lib/server/bff/oauth-flow";
@@ -82,6 +83,7 @@ export function createBffServerRuntime(options: BffServerRuntimeOptions): {
   auth: ReturnType<typeof createBffAuthRouteHandlers>;
   proxy: BffCoreProxy;
   passwordLogin: ReturnType<typeof createBffPasswordLoginRouteHandlers>;
+  accountLinkCore: ReturnType<typeof createBffAccountLinkCoreClient>;
 } {
   if (
     !options ||
@@ -115,6 +117,11 @@ export function createBffServerRuntime(options: BffServerRuntimeOptions): {
   });
 
   const oauthCore = createBffOAuthCoreClient({
+    baseUrl: options.coreBaseUrl,
+    fetch: options.fetch,
+    timeoutMs: options.timeoutMs,
+  });
+  const accountLinkCore = createBffAccountLinkCoreClient({
     baseUrl: options.coreBaseUrl,
     fetch: options.fetch,
     timeoutMs: options.timeoutMs,
@@ -165,5 +172,5 @@ export function createBffServerRuntime(options: BffServerRuntimeOptions): {
     now: options.now ? () => options.now!().getTime() : undefined,
   });
 
-  return Object.freeze({ sessions, oauth, auth, proxy, passwordLogin });
+  return Object.freeze({ sessions, oauth, auth, proxy, passwordLogin, accountLinkCore });
 }
