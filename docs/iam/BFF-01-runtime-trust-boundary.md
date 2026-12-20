@@ -190,4 +190,17 @@ Source implementation is now present in the stacked Core workload-auth PR #3332 
 
 Validation status: regression tests have been authored for active-key acceptance, retiring-key overlap, missing/unknown IDs, legacy compatibility, ambiguous configuration, malformed ring failure and frontend kid emission/validation. Tests have NOT been executed. This is source implementation, not operational key provisioning or rotation certification.
 
-The distributed jti replay ledger remains a separate residual design item; no process-local replay cache was introduced.
+The distributed jti replay fence is now implemented in source. Operational Redis provisioning, dedicated replay-key provisioning, multi-replica concurrency certification and failure-mode tests remain outstanding.
+
+
+## BFF workload replay protection implementation update (2026-12-20)
+
+Source changes are included in Core PR #3332 and frontend PR #142:
+
+- The frontend signer generates a fresh cryptographically random UUID jti for every workload JWT.
+- Core requires jti, validates its canonical UUID form, and claims it only after signature, trust-claim, timestamp, role and key-selection validation.
+- Core uses Redis SET NX EX with an HMAC-SHA-256 digest of the jti. Raw token IDs are not stored. The HMAC key is purpose-specific (BFF_WORKLOAD_REPLAY_HMAC_KEY) and must be at least 32 characters.
+- Replay-key expiry is calculated from JWT exp plus the same 30-second leeway used by signature validation. The replay key uses a dedicated Redis Cluster hash tag and the existing Redis admission connection/transport policy.
+- A duplicate claim is rejected with 401. Missing replay configuration or Redis failure returns a non-cacheable 503; no local fallback is permitted.
+
+Regression tests are authored for unique jti issuance, replay rejection, Redis failure, HMAC-only key storage, expiry TTL and duplicate SET NX outcomes. Tests have NOT been executed. Redis and replay-key provisioning, multi-replica concurrency certification and operational readiness remain outstanding.
