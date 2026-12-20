@@ -312,7 +312,12 @@ async function readBoundedRequestBody(
       chunks.push(part.value);
     }
     if (total === 0) return Buffer.alloc(0);
-    return Buffer.concat(chunks.map((chunk) => Buffer.from(chunk)), total);
+    const copies = chunks.map((chunk) => Buffer.from(chunk));
+    try {
+      return Buffer.concat(copies, total);
+    } finally {
+      for (const copy of copies) copy.fill(0);
+    }
   } catch (error) {
     if (error instanceof RequestBodyTooLargeError) throw error;
     throw new RequestBodyInvalidError();
@@ -591,6 +596,7 @@ export function createBffCoreProxy(options: CoreProxyOptions): BffCoreProxy {
               return jsonError(400, "INVALID_REQUEST", "Request headers are invalid");
             }
 
+            const upstreamBody = body === null ? null : Buffer.from(body);
             const init: RequestInit = {
               method: operation.method,
               headers,
@@ -598,7 +604,7 @@ export function createBffCoreProxy(options: CoreProxyOptions): BffCoreProxy {
               credentials: "omit",
               redirect: "manual",
               signal: AbortSignal.timeout(timeoutMs),
-              body: body === null ? undefined : Buffer.from(body),
+              body: upstreamBody ?? undefined,
             };
 
             // Invoke fetch before the first await: this is the durable admission's
@@ -607,6 +613,7 @@ export function createBffCoreProxy(options: CoreProxyOptions): BffCoreProxy {
             try {
               upstreamPromise = requestFetch(target, init);
             } catch {
+              upstreamBody?.fill(0);
               return jsonError(
                 502,
                 "CORE_PROXY_UNAVAILABLE",
@@ -622,6 +629,8 @@ export function createBffCoreProxy(options: CoreProxyOptions): BffCoreProxy {
                 "CORE_PROXY_UNAVAILABLE",
                 "The requested service is temporarily unavailable",
               );
+            } finally {
+              upstreamBody?.fill(0);
             }
           },
         );
