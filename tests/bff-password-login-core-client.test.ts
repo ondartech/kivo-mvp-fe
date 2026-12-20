@@ -6,7 +6,7 @@ const LOGIN = {
   refresh_token: "r".repeat(48),
   expires_in: 900,
   user: { id: "user-1", email: "person@example.com" },
-  memberships: [],
+  memberships: [{ organization_id: "org-1", role: "OWNER", status: "ACTIVE" }],
 };
 
 describe("BFF password login Core client", () => {
@@ -16,7 +16,7 @@ describe("BFF password login Core client", () => {
       expect(headers.get("cookie")).toBe("__Host-ondar-auth-res=" + "t".repeat(80));
       expect(headers.get("x-ondar-login-proof")).toBe("p".repeat(40));
       expect(headers.has("authorization")).toBe(false);
-      return new Response(JSON.stringify(LOGIN), {
+      return new Response(JSON.stringify({ ...LOGIN, user: { ...LOGIN.user, private_field: "must-not-escape" }, memberships: [{ ...LOGIN.memberships[0], private_field: "must-not-escape" }] }), {
         status: 200,
         headers: {
           "Content-Type": "application/json",
@@ -28,6 +28,7 @@ describe("BFF password login Core client", () => {
     const result = await client.login({ email: "person@example.com", password: "correct horse", loginProof: "p".repeat(40), trustedLoginCookie: "t".repeat(80) });
     expect(result.status).toBe(200);
     expect(result.result).toEqual(LOGIN);
+    expect(JSON.stringify(result.result)).not.toContain("must-not-escape");
     expect(result.trustedLoginCookie).toBe("n".repeat(80));
   });
 
