@@ -19,7 +19,6 @@ import type {
 } from "@/lib/server/bff/session-route-boundary";
 import {
   BffCredentialReadError,
-  BffSessionStoreUnavailableError,
   type BffSessionRevocationReason,
 } from "@/lib/server/bff/session-service";
 
@@ -250,6 +249,9 @@ export function createBffAuthRouteHandlers(options: HandlerOptions): BffAuthRout
   async function refresh(request: Request): Promise<Response> {
     if (request.method.toUpperCase() !== "POST") {
       return errorResponse(405, "METHOD_NOT_ALLOWED", "Method not allowed");
+    }
+    if (request.body !== null) {
+      return errorResponse(400, "INVALID_REQUEST", "Invalid request");
     }
     if (!sameOriginMutation(request, allowedOrigins)) {
       return errorResponse(403, "REQUEST_ORIGIN_INVALID", "Request origin is not allowed");
@@ -510,6 +512,9 @@ export function createBffAuthRouteHandlers(options: HandlerOptions): BffAuthRout
     if (request.method.toUpperCase() !== "POST") {
       return errorResponse(405, "METHOD_NOT_ALLOWED", "Method not allowed");
     }
+    if (request.body !== null) {
+      return errorResponse(400, "INVALID_REQUEST", "Invalid request");
+    }
     if (!sameOriginMutation(request, allowedOrigins)) {
       return errorResponse(403, "REQUEST_ORIGIN_INVALID", "Request origin is not allowed");
     }
@@ -523,13 +528,8 @@ export function createBffAuthRouteHandlers(options: HandlerOptions): BffAuthRout
     }
     if (!session) {
       try {
-        return await clearSession(
-          adapters,
-          "logout",
-          204,
-          "LOGGED_OUT",
-          "Logged out",
-        );
+        await options.sessions.revokeSession(adapters.request, adapters.response, "logout");
+        return adapters.commit(204, undefined, undefined, true);
       } catch {
         return errorResponse(503, "BFF_UNAVAILABLE", "Authentication is temporarily unavailable");
       }
