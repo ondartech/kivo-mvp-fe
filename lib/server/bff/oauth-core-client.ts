@@ -203,10 +203,14 @@ export function createBffOAuthCoreClient(options: CoreClientOptions): BffOAuthCo
     if (init.body !== undefined) headers.set("Content-Type", "application/json");
     if (bearerToken) headers.set("Authorization", `Bearer ${bearerToken}`);
 
+    const requestBody = typeof init.body === "string"
+      ? Buffer.from(init.body, "utf8")
+      : null;
     let response: Response;
     try {
       response = await requestFetch(new URL(path, baseUrl), {
         ...init,
+        ...(requestBody ? { body: requestBody } : {}),
         headers,
         cache: "no-store",
         credentials: "omit",
@@ -214,8 +218,10 @@ export function createBffOAuthCoreClient(options: CoreClientOptions): BffOAuthCo
         signal: AbortSignal.timeout(timeoutMs),
       });
     } catch {
+      requestBody?.fill(0);
       throw new BffOAuthCoreClientError();
     }
+    requestBody?.fill(0);
 
     if (response.status === 204) {
       if (!response.ok) throw new BffOAuthCoreClientError();
