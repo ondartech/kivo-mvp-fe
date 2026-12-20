@@ -160,7 +160,9 @@ BFF-01 is not production-ready until all of the following are evidenced:
 - [ ] Core BFF routes remain inaccessible without valid endpoint-scoped workload authentication.
 - [ ] Alembic migration reviewed and applied in a controlled non-production database.
 - [ ] PostgreSQL 16 tests demonstrate concurrent admission/revocation/refresh/credential-CAS semantics across independent processes.
-- [ ] Multi-replica deployment proves no process-local fallback or authority split.
+- [ ] Multi-replica deployment proves atomic one-winner replay claims across Core replicas.
+- [ ] Redis primary failover, replica lag, persistence and recovery behavior are tested; replay-authority durability assumptions are approved.
+- [ ] Replay-authority outage and timeout tests prove fail-closed behavior without an in-process fallback.
 - [ ] Security telemetry, alerting, incident response and key-compromise runbook reviewed.
 - [ ] Type-check, lint, unit, integration and deployment certification completed in the approved environment.
 
@@ -204,3 +206,20 @@ Source changes are included in Core PR #3332 and frontend PR #142:
 - A duplicate claim is rejected with 401. Missing replay configuration or Redis failure returns a non-cacheable 503; no local fallback is permitted.
 
 Regression tests are authored for unique jti issuance, replay rejection, Redis failure, HMAC-only key storage, expiry TTL and duplicate SET NX outcomes. Tests have NOT been executed. Redis and replay-key provisioning, multi-replica concurrency certification and operational readiness remain outstanding.
+
+
+## BFF runtime configuration and replay-authority readiness (IAM-04-045)
+
+Core Settings now validate the BFF workload profile at application startup when BFF_WORKLOAD_AUTH_ENABLED is true:
+
+- Exact issuer, audience and workload subject are required.
+- Exactly one verification-key mode is required: legacy pinned PEM or bounded JSON key ring.
+- Key-ring JSON shape, duplicate IDs, entry count, identifier syntax and payload size are checked at startup.
+- Every configured public key is parsed at startup and must be RSA >= 2048 bits.
+- The dedicated replay HMAC key must be present and at least 32 characters.
+- The shared Redis URL must be configured; production requires rediss://.
+- Invalid enabled profiles fail application startup rather than waiting for the first BFF request to discover the configuration defect.
+
+The Redis SET NX EX operation is atomic on the active Redis primary and provides a single winner for concurrent claims sent to that authority. This is the multi-replica concurrency property covered by the new regression test. It does not, by itself, prove that an acknowledged write survives asynchronous Redis replication and primary failover. A failover that loses an unreplicated write could permit a replay after promotion. We must not describe this control as failover-durable exactly-once enforcement until the actual Redis topology, persistence, replication guarantees and failover behavior are certified. Production activation requires an explicit risk decision and failure testing; no Redis topology is assumed to exist yet.
+
+IAM-04-045 tests are authored for startup profile completeness, TLS Redis in production, valid/invalid key-ring shape, and a concurrent 32-caller replay race with exactly one winner. Tests remain NOT EXECUTED. No Redis infrastructure has been provisioned.
