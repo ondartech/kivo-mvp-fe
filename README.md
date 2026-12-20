@@ -116,7 +116,7 @@ Mounted endpoints:
 
 - `GET /api/bff/csrf`
 - `GET|POST|PUT|PATCH|DELETE /api/bff/core/[...path]` (the proxy still enforces its generated-OpenAPI operation allowlist)
-- `POST /api/bff/auth/login` (password and optional one-time admission proof; returns metadata only)
+- `POST /api/bff/auth/login` (password and optional one-time admission proof; returns metadata only). The BFF forwards only the backend-signed `__Host-ondar-auth-res` admission cookie to Core and reissues the renewed cookie as a host-only HttpOnly cookie on the app origin.
 - `POST /api/bff/auth/refresh`
 - `POST /api/bff/auth/logout`
 - `POST /api/bff/oauth/{google|microsoft}/start`
