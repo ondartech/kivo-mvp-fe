@@ -39,7 +39,7 @@ describe("Core BFF refresh HTTP client", () => {
       expiresIn: 900,
     });
 
-    expect(issue).toHaveBeenCalledWith("bff.auth.refresh");
+    expect(issue).toHaveBeenCalledWith("auth.refresh.for_bff");
     const [url, init] = fetchImpl.mock.calls[0];
     expect(url.toString()).toBe("https://api.getondar.com/api/v1/bff/auth/refresh");
     expect(init.method).toBe("POST");
