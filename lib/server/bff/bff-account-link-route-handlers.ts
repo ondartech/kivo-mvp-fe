@@ -239,7 +239,7 @@ export function createBffAccountLinkRouteHandlers(options: {
       const protectedPending = await options.transactionProtector.seal(pending);
       adapter.routeResponse.cookies.set(name, protectedPending, { ...COOKIE_OPTIONS, maxAge: Math.max(1, decoded.expiresAt - timestamp) });
       const destination = new URL("/app/settings/security?account_link=google&status=password_required", expected.origin);
-      destination.searchParams.set("state", state);
+      destination.hash = `state=${encodeURIComponent(state)}`;
       return adapter.commit(303, undefined, destination);
     }
 
