@@ -111,6 +111,30 @@ function handlers(overrides: {
 }
 
 describe("BFF account-link route handlers", () => {
+
+  it("rejects cross-origin account-link initiation before contacting Core", async () => {
+    const { result, core } = handlers();
+    const response = await result.start(new Request("https://app.getondar.com/api/bff/account-link/google/start", {
+      method: "POST",
+      headers: csrfHeaders({ Origin: "https://attacker.example" }),
+    }), "google");
+    expect(response.status).toBe(403);
+    expect(core.startGoogleLink).not.toHaveBeenCalled();
+  });
+
+  it("rejects a transaction bound to a different BFF session", async () => {
+    const { result, core } = handlers({
+      open: async () => transaction("microsoft", { bffSessionId: "another-session" }),
+    });
+    const response = await result.callback(new Request(
+      `${REDIRECTS.microsoft}?code=provider-code&state=${encodeURIComponent(STATE)}`,
+      { headers: { Cookie: `__Host-ondar_session=session; ${BFF_OAUTH_COOKIE_PREFIX}${STATE}=sealed` } },
+    ), "microsoft");
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toContain("status=expired");
+    expect(core.completeMicrosoftLink).not.toHaveBeenCalled();
+  });
+
   it("starts Google linking with a session-bound protected transaction", async () => {
     const { result, core, protector } = handlers();
     const response = await result.start(new Request("https://app.getondar.com/api/bff/account-link/google/start", {
