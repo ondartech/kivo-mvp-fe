@@ -144,7 +144,7 @@ function validateLoginResult(value: unknown): BffOAuthLoginResult {
   const memberships = result.memberships;
   if (
     !boundedString(result.access_token, 1, 16384) ||
-    !boundedString(result.refresh_token, 43, 512) ||
+    !boundedString(result.refresh_token, 43, 128) ||
     !Number.isSafeInteger(result.expires_in) ||
     (result.expires_in as number) < 1 ||
     (result.expires_in as number) > 3600 ||
