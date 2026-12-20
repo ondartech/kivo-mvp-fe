@@ -246,7 +246,7 @@ describe("BFF account-link route handlers", () => {
     });
     const token = createBffCsrfToken(SESSION_ID, CSRF_KEY, NOW);
     const response = await result.completeGoogle(new Request(
-      `https://app.getondar.com/api/bff/account-link/google/complete?state=${encodeURIComponent(STATE)}`,
+      "https://app.getondar.com/api/bff/account-link/google/complete",
       {
         method: "POST",
         headers: {
@@ -256,7 +256,7 @@ describe("BFF account-link route handlers", () => {
           Cookie: `__Host-ondar_session=session; ${BFF_CSRF_COOKIE_NAME}=${token}; ${BFF_OAUTH_COOKIE_PREFIX}${STATE}=sealed`,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ password: "correct-horse-battery" }),
+        body: JSON.stringify({ password: "correct-horse-battery", state: STATE }),
       },
     ));
     expect(response.status).toBe(200);
