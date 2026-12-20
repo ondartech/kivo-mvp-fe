@@ -219,7 +219,7 @@ export function createBffAccountLinkRouteHandlers(options: {
     const active = await current(request, adapter, false);
     if (!active || active.credentials.accessTokenExpiresAt <= now() || !sealed || errors.length || codes.length !== 1 || !codes[0] || codes[0].length > 4096) {
       adapter.routeResponse.cookies.set(name, "", { ...COOKIE_OPTIONS, maxAge: 0 });
-      return adapter.commit(303, undefined, new URL("/app/settings/security?account_link=failed", expected.origin));
+      return adapter.commit(303, undefined, new URL(`/app/settings/security?account_link=${providerValue}&status=failed`, expected.origin));
     }
     let decoded: unknown;
     try { decoded = await options.transactionProtector.open(sealed); }
@@ -228,7 +228,7 @@ export function createBffAccountLinkRouteHandlers(options: {
     if (!transactionValid(decoded, providerValue, active.session.sessionId, active.session.version, timestamp) ||
         decoded.state !== state || decoded.redirectUri !== expected.toString()) {
       adapter.routeResponse.cookies.set(name, "", { ...COOKIE_OPTIONS, maxAge: 0 });
-      return adapter.commit(303, undefined, new URL("/app/settings/security?account_link=expired", expected.origin));
+      return adapter.commit(303, undefined, new URL(`/app/settings/security?account_link=${providerValue}&status=expired`, expected.origin));
     }
     if (providerValue === "google") {
       if (decoded.authorizationCode !== undefined || decoded.callbackReceivedAt !== undefined) {
