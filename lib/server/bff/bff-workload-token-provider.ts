@@ -24,6 +24,7 @@ type ProviderOptions = {
   audience: string;
   subject: string;
   algorithm: BffWorkloadSigningAlgorithm;
+  keyId?: string;
   signer: BffWorkloadJwtSigner;
   ttlSeconds?: number;
   now?: () => number;
@@ -94,6 +95,7 @@ export function createBffWorkloadTokenProvider(
         const header = encodeJson({
           alg: options.algorithm,
           typ: "JWT",
+          ...(options.keyId ? { kid: options.keyId } : {}),
         });
         const payload = encodeJson({
           iss: options.issuer,
