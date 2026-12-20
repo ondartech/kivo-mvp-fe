@@ -93,7 +93,7 @@ export async function fetchWithBff(
     headers.set("X-Ondar-CSRF", await ensureBffCsrfToken());
   }
 
-  return fetch(target.toString(), {
+  const requestInit: RequestInit = {
     ...init,
     method,
     headers,
@@ -101,5 +101,93 @@ export async function fetchWithBff(
     mode: "same-origin",
     redirect: "error",
     cache: "no-store",
-  });
+  };
+
+  let request: Request;
+  let retryRequest: Request | null = null;
+  try {
+    request = new Request(target.toString(), requestInit);
+    retryRequest = request.clone();
+  } catch {
+    // Streaming or otherwise non-cloneable bodies remain supported, but are
+    // never replayed automatically after an authentication response.
+    return fetch(target.toString(), requestInit);
+  }
+
+  const response = await fetch(request);
+  if (!retryRequest || !(await isAuthenticationExpired(response))) {
+    return response;
+  }
+
+  let csrfToken: string;
+  try {
+    csrfToken = await ensureBffCsrfToken();
+  } catch {
+    return response;
+  }
+
+  let refreshResponse: Response;
+  try {
+    refreshResponse = await fetch("/api/bff/auth/refresh", {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "X-Ondar-CSRF": csrfToken,
+      },
+      credentials: "same-origin",
+      mode: "same-origin",
+      redirect: "error",
+      cache: "no-store",
+    });
+  } catch {
+    throw new BffBrowserRequestError();
+  }
+
+  if (refreshResponse.status !== 204) return refreshResponse;
+  try {
+    return await fetch(retryRequest);
+  } catch {
+    throw new BffBrowserRequestError();
+  }
+}
+
+async function isAuthenticationExpired(response: Response): Promise<boolean> {
+  if (
+    response.status !== 401 ||
+    !response.headers.get("content-type")?.toLowerCase().includes("application/json")
+  ) {
+    return false;
+  }
+  try {
+    const payload: unknown = await response.clone().json();
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) return false;
+    const detail = (payload as Record<string, unknown>).detail;
+    return (
+      detail !== null &&
+      typeof detail === "object" &&
+      !Array.isArray(detail) &&
+      (detail as Record<string, unknown>).code === "AUTHENTICATION_EXPIRED"
+    );
+  } catch {
+    return false;
+  }
+}
+
+export async function logoutBffSession(): Promise<Response> {
+  const csrfToken = await ensureBffCsrfToken();
+  try {
+    return await fetch("/api/bff/auth/logout", {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "X-Ondar-CSRF": csrfToken,
+      },
+      credentials: "same-origin",
+      mode: "same-origin",
+      redirect: "error",
+      cache: "no-store",
+    });
+  } catch {
+    throw new BffBrowserRequestError();
+  }
 }
