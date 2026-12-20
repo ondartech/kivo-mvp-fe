@@ -25,12 +25,14 @@ export type AuthMethod = {
 export class AuthApiError extends Error {
   code?: string;
   status: number;
+  retryAfter?: string | null;
 
-  constructor(message: string, status: number, code?: string) {
+  constructor(message: string, status: number, code?: string, retryAfter?: string | null) {
     super(message);
     this.name = "AuthApiError";
     this.status = status;
     this.code = code;
+    this.retryAfter = retryAfter;
   }
 }
 
@@ -40,6 +42,7 @@ async function parseAuthError(res: Response, fallback: string): Promise<AuthApiE
     body?.detail?.message || body?.error?.message || fallback,
     res.status,
     body?.detail?.code || body?.error?.code,
+    res.headers.get("Retry-After"),
   );
 }
 
@@ -147,7 +150,8 @@ export async function loginWithPassword(input: {
   if (!response.ok) throw await parseAuthError(response, "Sign in failed");
   return response.json() as Promise<LoginRes>;
 }
-\nexport async function listAuthMethods(): Promise<{ methods: AuthMethod[] }> {
+
+export async function listAuthMethods(): Promise<{ methods: AuthMethod[] }> {
   return requestBffJson<{ methods: AuthMethod[] }>(
     "/api/bff/core/auth/methods",
     { method: "GET" },
