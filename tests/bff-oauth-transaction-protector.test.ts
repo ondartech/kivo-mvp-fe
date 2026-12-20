@@ -35,7 +35,21 @@ describe("AES-256-GCM BFF OAuth transaction protector", () => {
     expect(await protector.open(sealed)).toEqual(transaction);
   });
 
-  it("uses a fresh nonce for every encryption", async () => {
+
+  it("round-trips Google's signed state containing a dot", async () => {
+    const protector = createAesGcmOAuthTransactionProtector({
+      activeKeyId: KEY_ID,
+      keys: new Map([[KEY_ID, KEY]]),
+    });
+    const signedState: BffOAuthTransaction = {
+      ...transaction,
+      state: "raw_state_value_12345678901234567890.0123456789abcdef",
+    };
+    const sealed = await protector.seal(signedState);
+    expect(sealed.split(".")).toHaveLength(6);
+    expect(await protector.open(sealed)).toEqual(signedState);
+  });
+\n  it("uses a fresh nonce for every encryption", async () => {
     const protector = createAesGcmOAuthTransactionProtector({
       activeKeyId: KEY_ID,
       keys: new Map([[KEY_ID, KEY]]),
@@ -61,7 +75,7 @@ describe("AES-256-GCM BFF OAuth transaction protector", () => {
     await expect(protector.open(parts.join("."))).rejects.toBeInstanceOf(
       BffOAuthTransactionProtectionError,
     );
-    await expect(protector.open(sealed.replace(transaction.state, "x".repeat(43)))).rejects.toBeInstanceOf(
+    await expect(protector.open([parts[0], parts[1], Buffer.from("x".repeat(43)).toString("base64url"), parts[3], parts[4], parts[5]].join("."))).rejects.toBeInstanceOf(
       BffOAuthTransactionProtectionError,
     );
   });
@@ -81,7 +95,7 @@ describe("AES-256-GCM BFF OAuth transaction protector", () => {
     });
 
     expect(await rotated.open(sealedWithOldKey)).toEqual(transaction);
-    expect((await rotated.seal(transaction)).startsWith(`v1.${KEY_ID}.`)).toBe(true);
+    expect((await rotated.seal(transaction)).startsWith(`v2.${KEY_ID}.`)).toBe(true);
   });
 
   it("rejects unknown key IDs and malformed key configuration", async () => {
