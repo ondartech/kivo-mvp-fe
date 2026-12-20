@@ -83,16 +83,19 @@ export function createBffPasswordLoginRouteHandlers(options: {
         return safeError(413, "REQUEST_TOO_LARGE", "Sign-in request is too large.");
       }
       let raw: Uint8Array;
+      const chunks: Uint8Array[] = [];
       try {
         const reader = request.body?.getReader();
         if (!reader) return safeError(400, "INVALID_REQUEST", "Invalid sign-in request.");
-        const chunks: Uint8Array[] = [];
         let total = 0;
         while (true) {
           const part = await reader.read();
           if (part.done) break;
           total += part.value.byteLength;
-          if (total > 16_384) { await reader.cancel(); return safeError(413, "REQUEST_TOO_LARGE", "Sign-in request is too large."); }
+          if (total > 16_384) {
+            await reader.cancel();
+            return safeError(413, "REQUEST_TOO_LARGE", "Sign-in request is too large.");
+          }
           chunks.push(part.value);
         }
         raw = new Uint8Array(total);
@@ -100,6 +103,8 @@ export function createBffPasswordLoginRouteHandlers(options: {
         for (const chunk of chunks) { raw.set(chunk, offset); offset += chunk.byteLength; }
       } catch {
         return safeError(400, "INVALID_REQUEST", "Invalid sign-in request.");
+      } finally {
+        for (const chunk of chunks) chunk.fill(0);
       }
       let body: unknown;
       try { body = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(raw)); }
@@ -109,7 +114,7 @@ export function createBffPasswordLoginRouteHandlers(options: {
       const input = body as Record<string, unknown>;
       if (Object.keys(input).some(key => key !== "email" && key !== "password") ||
           typeof input.email !== "string" || input.email.length < 3 || input.email.length > 320 ||
-          typeof input.password !== "string" || input.password.length < 1 || input.password.length > 4096) {
+          typeof input.password !== "string" || input.password.length < 1 || input.password.length > 128) {
         return safeError(400, "INVALID_REQUEST", "Invalid sign-in request.");
       }
       const proof = request.headers.get("x-ondar-login-proof");
