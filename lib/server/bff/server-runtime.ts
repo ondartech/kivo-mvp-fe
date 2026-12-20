@@ -135,7 +135,16 @@ export function createBffServerRuntime(options: BffServerRuntimeOptions): {
     csrfKey: options.csrfKey,
     now: options.now ? () => options.now!().getTime() : undefined,
   });
-  const passwordLogin = createBffPasswordLoginRouteHandlers({\n    core: createBffPasswordLoginCoreClient({\n      baseUrl: options.coreBaseUrl,\n      fetch: options.fetch,\n      timeoutMs: options.timeoutMs,\n    }),\n    sessions,\n    allowedOrigins: options.allowedOrigins,\n  });\n  const proxy = createBffCoreProxy({
+  const passwordLogin = createBffPasswordLoginRouteHandlers({
+    core: createBffPasswordLoginCoreClient({
+      baseUrl: options.coreBaseUrl,
+      fetch: options.fetch,
+      timeoutMs: options.timeoutMs,
+    }),
+    sessions,
+    allowedOrigins: options.allowedOrigins,
+  });
+  const proxy = createBffCoreProxy({
     coreBaseUrl: options.coreBaseUrl,
     sessions,
     allowedOrigins: options.allowedOrigins,
