@@ -14,7 +14,7 @@ function required(name: string): string {
 function decodeKey(value: string, expectedBytes?: number): Uint8Array {
   if (!/^[A-Za-z0-9_-]+$/.test(value)) throw new Error("BFF runtime is not configured");
   const bytes = Buffer.from(value, "base64url");
-  if (bytes.length < (expectedBytes ?? 32) || bytes.length > 128) {
+  if (bytes.length < (expectedBytes ?? 32) || bytes.length > 128 || (expectedBytes !== undefined && bytes.length !== expectedBytes)) {
     throw new Error("BFF runtime is not configured");
   }
   return new Uint8Array(bytes);
@@ -28,7 +28,7 @@ function keyRing(prefix: string): { activeKeyId: string; keys: ReadonlyMap<strin
     (value): value is string => Boolean(value),
   )) {
     const encoded = required(prefix + "_KEY_" + id);
-    keys.set(id, decodeKey(encoded));
+    keys.set(id, decodeKey(encoded, 32));
   }
   if (keys.size < 1) throw new Error("BFF runtime is not configured");
   return { activeKeyId, keys };
