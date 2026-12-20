@@ -73,7 +73,11 @@ function validateBaseUrl(value: string): URL {
 
 async function readBoundedJson(response: Response): Promise<unknown | null> {
   const declaredLength = response.headers.get("content-length");
-  if (declaredLength && Number(declaredLength) > MAX_RESPONSE_BYTES) {
+  if (declaredLength !== null && (
+    !/^\d+$/.test(declaredLength) ||
+    !Number.isSafeInteger(Number(declaredLength)) ||
+    Number(declaredLength) > MAX_RESPONSE_BYTES
+  )) {
     throw new BffCoreRefreshError("AMBIGUOUS");
   }
   if (!response.body) return null;
