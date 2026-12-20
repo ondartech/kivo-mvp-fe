@@ -9,6 +9,7 @@ import {
   verifyBffCsrfToken,
 } from "@/lib/server/bff/csrf-protection";
 import { resolveCoreProxyOperation } from "@/lib/server/bff/core-proxy-policy";
+import { parseBffCredentialPayload } from "@/lib/server/bff/credential-payload";
 import type { BffRuntime } from "@/lib/server/bff/runtime";
 import {
   BffCredentialReadError,
@@ -320,45 +321,6 @@ async function readBoundedRequestBody(
   return Buffer.concat(chunks.map((chunk) => Buffer.from(chunk)), total);
 }
 
-function parseCredentialPayload(value: Uint8Array): {
-  accessToken: string;
-  accessTokenExpiresAt: number;
-} | null {
-  try {
-    const parsed: unknown = JSON.parse(
-      new TextDecoder("utf-8", { fatal: true }).decode(value),
-    );
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
-    const payload = parsed as Record<string, unknown>;
-    const keys = Object.keys(payload).sort();
-    if (
-      keys.length !== 4 ||
-      keys[0] !== "access_token" ||
-      keys[1] !== "access_token_expires_at" ||
-      keys[2] !== "refresh_token" ||
-      keys[3] !== "version" ||
-      payload.version !== 1 ||
-      typeof payload.access_token !== "string" ||
-      payload.access_token.length < 1 ||
-      payload.access_token.length > 16_384 ||
-      typeof payload.refresh_token !== "string" ||
-      payload.refresh_token.length < 43 ||
-      payload.refresh_token.length > 512 ||
-      typeof payload.access_token_expires_at !== "string"
-    ) {
-      return null;
-    }
-    const expiresAt = Date.parse(payload.access_token_expires_at);
-    if (!Number.isFinite(expiresAt)) return null;
-    return {
-      accessToken: payload.access_token,
-      accessTokenExpiresAt: expiresAt,
-    };
-  } catch {
-    return null;
-  }
-}
-
 function proxyUpstreamResponse(upstream: Response): Response {
   if (upstream.status >= 300 && upstream.status < 400) {
     void upstream.body?.cancel().catch(() => undefined);
@@ -609,7 +571,7 @@ export function createBffCoreProxy(options: CoreProxyOptions): BffCoreProxy {
         const dispatch = await options.sessions.dispatch(
           sessionHandle,
           async ({ credentialPayload }) => {
-            const credentials = parseCredentialPayload(credentialPayload);
+            const credentials = parseBffCredentialPayload(credentialPayload);
             if (!credentials) {
               return jsonError(
                 503,
