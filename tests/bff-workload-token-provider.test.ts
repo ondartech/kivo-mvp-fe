@@ -55,7 +55,27 @@ describe("provider-neutral BFF workload token provider", () => {
     expect(decodePart(token.split(".")[0]).alg).toBe("RS256");
   });
 
-  it("rejects roles outside the six explicitly granted BFF operations", async () => {
+  it("issues the three dedicated refresh roles", async () => {
+    const provider = createBffWorkloadTokenProvider({
+      issuer: "issuer",
+      audience: "audience",
+      subject: "subject",
+      algorithm: "RS256",
+      signer: { sign: async () => new Uint8Array(256).fill(1) },
+      now: () => 1_800_000_000,
+    });
+
+    for (const role of [
+      "bff.session.refresh.claim",
+      "bff.session.refresh.release",
+      "bff.auth.refresh",
+    ] as const) {
+      const token = await provider.issueAccessToken(role);
+      expect(decodePart(token.split(".")[1]).roles).toEqual([role]);
+    }
+  });
+
+  it("rejects roles outside the explicitly granted BFF operations", async () => {
     const provider = createBffWorkloadTokenProvider({
       issuer: "issuer",
       audience: "audience",
