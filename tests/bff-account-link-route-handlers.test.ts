@@ -242,6 +242,19 @@ describe("BFF account-link route handlers", () => {
     expect(core.completeGoogleLink).not.toHaveBeenCalled();
   });
 
+
+  it("rejects an authorization code that cannot fit the protected transaction cookie", async () => {
+    const { result, protector, core } = handlers();
+    const response = await result.callback(new Request(
+      `${REDIRECTS.google}?code=${"c".repeat(1025)}&state=${encodeURIComponent(STATE)}`,
+      { headers: { Cookie: `__Host-ondar_session=session; ${BFF_OAUTH_COOKIE_PREFIX}${STATE}=sealed` } },
+    ), "google");
+    expect(response.status).toBe(303);
+    expect(protector.open).not.toHaveBeenCalled();
+    expect(core.completeGoogleLink).not.toHaveBeenCalled();
+    expect(response.headers.get("set-cookie")).toContain("Max-Age=0");
+  });
+
   it("returns Google completion state only in the URL fragment", async () => {
     const { result, protector } = handlers({
       open: async () => transaction("google"),
