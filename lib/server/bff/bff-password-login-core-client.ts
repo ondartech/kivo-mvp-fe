@@ -47,19 +47,27 @@ async function boundedJson(response: Response): Promise<unknown> {
   if (!response.body) throw new Error("Core response missing");
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
+  let bytes: Uint8Array | null = null;
   let total = 0;
-  while (true) {
-    const part = await reader.read();
-    if (part.done) break;
-    total += part.value.byteLength;
-    if (total > 65_536) { await reader.cancel(); throw new Error("Core response too large"); }
-    chunks.push(part.value);
+  try {
+    while (true) {
+      const part = await reader.read();
+      if (part.done) break;
+      total += part.value.byteLength;
+      if (total > 65_536) {
+        try { await reader.cancel(); } catch { /* bounded response failure */ }
+        throw new Error("Core response too large");
+      }
+      chunks.push(part.value);
+    }
+    bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+  } finally {
+    bytes?.fill(0);
+    for (const chunk of chunks) chunk.fill(0);
   }
-  const bytes = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
-  try { return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); }
-  finally { bytes.fill(0); for (const chunk of chunks) chunk.fill(0); }
 }
 
 export function createBffPasswordLoginCoreClient(options: {
