@@ -39,6 +39,9 @@ export function getBffRouteRuntime() {
   const algorithm = required("BFF_WORKLOAD_SIGNING_ALGORITHM");
   if (algorithm !== "RS256" && algorithm !== "PS256") throw new Error("BFF runtime is not configured");
   const privateKey = createPrivateKey(required("BFF_WORKLOAD_PRIVATE_KEY_PEM").replace(/\\n/g, "\n"));
+  if (privateKey.asymmetricKeyType !== "rsa" || (privateKey.asymmetricKeyDetails?.modulusLength ?? 0) < 2048) {
+    throw new Error("BFF runtime is not configured");
+  }
   const signer = {
     async sign(input: { algorithm: "RS256" | "PS256"; signingInput: Uint8Array }) {
       const signature = sign("RSA-SHA256", Buffer.from(input.signingInput), {
