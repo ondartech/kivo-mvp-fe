@@ -175,3 +175,18 @@ This document records the architecture contract and known gaps; it does not clai
 - Production key provisioning, hosting, ingress/egress, provider registration and Azure setup: not performed.
 - Tests are authored in the relevant branches but have not been executed as part of this work.
 - No branch history rewrite, merge, deployment or database migration is included.
+
+
+## BFF workload verification key-ring implementation update (2026-12-20)
+
+Source implementation is now present in the stacked Core workload-auth PR #3332 and frontend BFF-06 PR #142:
+
+- Core accepts BFF_WORKLOAD_PUBLIC_KEYS_JSON, a JSON object mapping bounded key IDs ([A-Za-z0-9._-], 1–64 characters) to RSA public PEMs. Maximum eight keys and 128 KiB configuration payload.
+- Core requires a known kid in ring mode. Unknown or missing IDs are rejected. Legacy BFF_WORKLOAD_PUBLIC_KEY_PEM remains supported only without kid; configuring both modes is rejected as ambiguous.
+- Every configured key is parsed as RSA and must be at least 2048 bits. Duplicate IDs, malformed JSON/entries, oversized rings and invalid key material fail closed.
+- Frontend workload-token issuance accepts an optional validated keyId and emits it as JOSE kid.
+- Rotation overlap is achieved by retaining active and retiring key IDs in Core's ring while the BFF signer emits only the active ID. Removal of the retiring ID is an explicit operator action after old signers/tokens are drained.
+
+Validation status: regression tests have been authored for active-key acceptance, retiring-key overlap, missing/unknown IDs, legacy compatibility, ambiguous configuration, malformed ring failure and frontend kid emission/validation. Tests have NOT been executed. This is source implementation, not operational key provisioning or rotation certification.
+
+The distributed jti replay ledger remains a separate residual design item; no process-local replay cache was introduced.
