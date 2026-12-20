@@ -29,6 +29,13 @@ const AUTH_PROFILE_PROXY_PATHS = new Set([
   "/api/v1/auth/me",
   "/api/v1/auth/methods",
 ]);
+const AUTH_ACCOUNT_MANAGEMENT_PROXY_PATHS = new Set([
+  "/api/v1/auth/google/link",
+  "/api/v1/auth/google/unlink",
+  "/api/v1/auth/microsoft/link/start",
+  "/api/v1/auth/microsoft/link",
+  "/api/v1/auth/microsoft/unlink",
+]);
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
 
 function hasExactBearerSecurity(operation: OpenApiOperation): boolean {
@@ -44,7 +51,9 @@ function excludedPath(path: string): boolean {
   return (
     !path.startsWith("/api/v1/") ||
     path === "/api/v1/auth" ||
-    (path.startsWith("/api/v1/auth/") && !AUTH_PROFILE_PROXY_PATHS.has(path)) ||
+    (path.startsWith("/api/v1/auth/") &&
+      !AUTH_PROFILE_PROXY_PATHS.has(path) &&
+      !AUTH_ACCOUNT_MANAGEMENT_PROXY_PATHS.has(path)) ||
     path === "/api/v1/bff" ||
     EXCLUDED_PREFIXES.some((prefix) => path.startsWith(prefix))
   );
@@ -123,9 +132,9 @@ export type CoreProxyOperation = {
 
 /**
  * Only OpenAPI operations explicitly protected by the single BearerAuth scheme
- * are eligible. The auth namespace is excluded except for self-profile and
- * authentication-method reads; OAuth, linking, refresh and logout stay outside
- * the generic proxy. Control Plane and internal BFF routes are always excluded.
+ * are eligible. The auth namespace is excluded except for self-profile, authentication-method
+ * reads and explicitly BearerAuth-protected account-link management operations.
+ * OAuth, refresh and logout stay outside the generic proxy. Control Plane and internal BFF routes are always excluded.
  */
 export function resolveCoreProxyOperation(
   methodValue: string,
