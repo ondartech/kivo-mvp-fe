@@ -17,16 +17,24 @@ import { env } from "@/lib/env";
 import { writeExperienceScope } from "@/lib/experience/ask-runtime";
 
 function safeInternalNext(value: string): string | null {
-  if (!value || !value.startsWith("/") || value.startsWith("//") || value.includes("\\\\")) {
-    return null;
-  }
+  if (
+    !value ||
+    value.length > 2048 ||
+    !value.startsWith("/") ||
+    value.startsWith("//") ||
+    value.includes("\\") ||
+    /%(?:2f|5c)/i.test(value) ||
+    /[\u0000-\u001f\u007f]/.test(value)
+  ) return null;
   try {
     const target = new URL(value, "https://ondar.invalid");
     if (
       target.origin !== "https://ondar.invalid" ||
       target.username ||
       target.password ||
-      target.hash
+      target.hash ||
+      !target.pathname.startsWith("/") ||
+      target.pathname.startsWith("//")
     ) return null;
     return target.pathname + target.search;
   } catch {
