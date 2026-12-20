@@ -190,11 +190,10 @@ export async function linkGoogleAccount(input: {
   if (!input || typeof input.password !== "string" || typeof input.state !== "string") {
     throw new AuthApiError("Invalid account-link request", 400, "INVALID_REQUEST");
   }
-  const url = `/api/bff/account-link/google/complete?state=${encodeURIComponent(input.state)}`;
-  const response = await fetchWithBff(url, {
+  const response = await fetchWithBff("/api/bff/account-link/google/complete", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ password: input.password }),
+    body: JSON.stringify({ password: input.password, state: input.state }),
   });
   if (!response.ok) throw await parseAuthError(response, "Failed to link Google account");
   return response.json() as Promise<{ message: string }>;
