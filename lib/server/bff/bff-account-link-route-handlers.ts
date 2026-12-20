@@ -160,6 +160,8 @@ export function createBffAccountLinkRouteHandlers(options: {
       const responseTypes = authorization.searchParams.getAll("response_type");
       const nonces = authorization.searchParams.getAll("nonce");
       const scopes = authorization.searchParams.getAll("scope");
+      const clientIds = authorization.searchParams.getAll("client_id");
+      const responseModes = authorization.searchParams.getAll("response_mode");
       if (authorization.protocol !== "https:" || authorization.port || authorization.hostname !== expectedHost ||
           authorization.pathname !== expectedPath || authorization.username || authorization.password || authorization.hash ||
           states.length !== 1 || states[0] !== started.state ||
@@ -167,6 +169,9 @@ export function createBffAccountLinkRouteHandlers(options: {
           challenges.length !== 1 || challenges[0] !== expectedChallenge ||
           challengeMethods.length !== 1 || challengeMethods[0] !== "S256" ||
           responseTypes.length !== 1 || responseTypes[0] !== "code" ||
+          clientIds.length !== 1 || !clientIds[0] || clientIds[0].length > 512 ||
+          responseModes.length > 1 ||
+          (providerValue === "microsoft" && (responseModes.length !== 1 || responseModes[0] !== "query")) ||
           (providerValue === "microsoft" && (nonces.length !== 1 || !/^[A-Za-z0-9._~-]{32,128}$/.test(nonces[0] ?? ""))) ||
           (providerValue === "google" && nonces.length !== 0) ||
           scopes.length !== 1 || scopes[0].split(/\\s+/).filter(Boolean).sort().join(" ") !== "email openid profile") {
