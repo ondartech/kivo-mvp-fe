@@ -144,8 +144,8 @@ export function getBffRouteRuntime() {
       microsoft: required("BFF_MICROSOFT_CALLBACK_URI"),
     },
     accountLinkCallbackUris: {
-      google: required("BFF_GOOGLE_LINK_CALLBACK_URI"),
-      microsoft: required("BFF_MICROSOFT_LINK_CALLBACK_URI"),
+      google: process.env.BFF_GOOGLE_LINK_CALLBACK_URI ?? "",
+      microsoft: process.env.BFF_MICROSOFT_LINK_CALLBACK_URI ?? "",
     },
     lookupKey: decodeKey(required("BFF_SESSION_LOOKUP_KEY")),
     csrfKey: decodeKey(required("BFF_CSRF_KEY")),
