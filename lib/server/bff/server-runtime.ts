@@ -143,6 +143,7 @@ export function createBffServerRuntime(options: BffServerRuntimeOptions): {
       timeoutMs: options.timeoutMs,
     }),
     sessions,
+    cleanup: oauthCore,
     allowedOrigins: options.allowedOrigins,
   });
   const proxy = createBffCoreProxy({
