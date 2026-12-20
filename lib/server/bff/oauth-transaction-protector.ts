@@ -20,7 +20,7 @@ type ProtectorOptions = {
 const PURPOSE = "ondar-bff-oauth-transaction:v1";
 const STATE_PATTERN = /^[A-Za-z0-9._~-]{32,128}$/;
 const KEY_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
-const BASE64URL_PATTERN = /^[A-Za-z0-9_-]+$/;
+const BASE64URL_PATTERN = /^[A-Za-z0-9_-]+$/;\n\nfunction encodeState(state: string): string {\n  return Buffer.from(state, "utf8").toString("base64url");\n}\n\nfunction decodeState(value: string): string {\n  const decoded = decodeCanonical(value, 24, 96);\n  const state = decoded.toString("utf8");\n  if (!STATE_PATTERN.test(state) || encodeState(state) !== value) {\n    throw new BffOAuthTransactionProtectionError();\n  }\n  return state;\n}
 
 function decodeCanonical(value: string, minBytes: number, maxBytes: number): Buffer {
   if (!BASE64URL_PATTERN.test(value)) throw new BffOAuthTransactionProtectionError();
@@ -109,7 +109,7 @@ export function createAesGcmOAuthTransactionProtector(
           throw new BffOAuthTransactionProtectionError();
         }
         const parts = value.split(".");
-        if (parts.length !== 6 || parts[0] !== "v1") {
+        if (parts.length !== 6 || (parts[0] !== "v1" && parts[0] !== "v2")) {
           throw new BffOAuthTransactionProtectionError();
         }
         const [, keyId, state, ivPart, ciphertextPart, tagPart] = parts;
