@@ -36,6 +36,9 @@ const ALLOWED_ROLES = new Set<BffSessionWorkloadRole>([
   "bff.session.touch",
   "bff.session.revoke",
   "bff.session.dispatch.admit",
+  "bff.session.refresh.claim",
+  "bff.session.refresh.release",
+  "bff.auth.refresh",
 ]);
 const BASE64URL_PATTERN = /^[A-Za-z0-9_-]+$/;
 const DEFAULT_TTL_SECONDS = 120;
