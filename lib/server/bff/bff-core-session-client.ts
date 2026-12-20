@@ -206,7 +206,11 @@ function parseRecord(value: unknown): BffSessionRecord {
 
 async function readBoundedJson(response: Response): Promise<unknown> {
   const declaredLength = response.headers.get("content-length");
-  if (declaredLength && Number(declaredLength) > MAX_RESPONSE_BYTES) {
+  if (declaredLength !== null && (
+    !/^\d+$/.test(declaredLength) ||
+    !Number.isSafeInteger(Number(declaredLength)) ||
+    Number(declaredLength) > MAX_RESPONSE_BYTES
+  )) {
     throw new BffCoreSessionClientError();
   }
   if (!response.body) throw new BffCoreSessionClientError();
