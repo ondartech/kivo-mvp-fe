@@ -104,14 +104,17 @@ export async function fetchWithBff(
   };
 
   let request: Request;
-  let retryRequest: Request | null = null;
   try {
     request = new Request(target.toString(), requestInit);
+  } catch {
+    return fetch(target.toString(), requestInit);
+  }
+  let retryRequest: Request | null = null;
+  try {
     retryRequest = request.clone();
   } catch {
-    // Streaming or otherwise non-cloneable bodies remain supported, but are
-    // never replayed automatically after an authentication response.
-    return fetch(target.toString(), requestInit);
+    // Non-cloneable bodies remain supported, but are never replayed
+    // automatically after an authentication response.
   }
 
   const response = await fetch(request);
