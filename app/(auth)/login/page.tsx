@@ -13,7 +13,6 @@ import {
   type LoginChallengeStart, type OAuthProvider,
 } from "@/features/auth/api";
 import { LoginChallenge } from "@/features/auth/login-challenge";
-import { fetchWithAuth } from "@/lib/api-client";
 import { env } from "@/lib/env";
 import { writeExperienceScope } from "@/lib/experience/ask-runtime";
 
@@ -123,6 +122,7 @@ export default function LoginPage() {
     setLoading(true);
     try {
       const attemptedProof = challengeProof;
+      if (attemptedProof) setChallengeProof(null);
       const body = await loginWithPassword({
         email,
         password,
@@ -141,7 +141,21 @@ export default function LoginPage() {
       else if (next) router.push(next);
       else router.push("/onboarding");
     } catch (e: any) {
-      setError(e?.message || "Sign in failed");
+      if (challengeProof) setChallengeRequired(true);
+      if (e?.status === 429 && e?.code === "LOGIN_CHALLENGE_REQUIRED") {
+        setChallengeRequired(true);
+        setError("Sign-in is busy. Complete a verification challenge to continue.");
+      } else if (e?.code === "LOGIN_CHALLENGE_REPLAYED" || e?.code === "LOGIN_CHALLENGE_INVALID") {
+        setChallengeRequired(true);
+        setError("Your verification expired. Please complete a new challenge.");
+      } else if (e?.status === 429) {
+        const seconds = Math.min(60, Math.max(1, Number.parseInt(e?.retryAfter || "1", 10) || 1));
+        setError(`Sign-in traffic is unusually high. Try again in ${seconds} seconds.`);
+      } else if (e?.status === 503) {
+        setError("Sign-in is temporarily unavailable. Please try again shortly.");
+      } else {
+        setError(e?.message || "Sign in failed");
+      }
     } finally {
       setLoading(false);
     }
