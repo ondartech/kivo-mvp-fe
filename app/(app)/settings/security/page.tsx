@@ -162,6 +162,7 @@ export default function SecuritySettingsPage() {
   };
 
   const methodFor = (method: AuthMethod["method"]) => methods.find((item) => item.method === method);
+  const passwordMethod = methodFor("PASSWORD");
   const google = methodFor("GOOGLE");
   const microsoft = methodFor("MICROSOFT");
 
@@ -214,11 +215,13 @@ export default function SecuritySettingsPage() {
               />
               <ProviderRow
                 name="Google"
-                description={google?.identifier || "Use your Google identity"}
+                description={!passwordMethod?.connected
+                  ? "An Ondar password is required before Google can be linked."
+                  : google?.identifier || "Use your Google identity"}
                 connected={Boolean(google?.connected)}
                 identifier={google?.identifier}
                 busy={busy === "google"}
-                onConnect={() => void beginLink("google")}
+                onConnect={passwordMethod?.connected ? () => void beginLink("google") : undefined}
                 onDisconnect={google?.can_disconnect ? () => void disconnect("google") : undefined}
               />
               <ProviderRow
