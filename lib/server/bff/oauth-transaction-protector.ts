@@ -40,7 +40,7 @@ function encodeState(state: string): string {
 }
 
 function decodeState(value: string): string {
-  const decoded = decodeCanonical(value, 24, 96);
+  const decoded = decodeCanonical(value, 24, 128);
   const state = decoded.toString("utf8");
   if (!STATE_PATTERN.test(state) || encodeState(state) !== value) {
     throw new BffOAuthTransactionProtectionError();
