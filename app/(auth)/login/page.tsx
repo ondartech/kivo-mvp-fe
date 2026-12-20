@@ -21,9 +21,9 @@ function safeInternalNext(value: string): string | null {
     return null;
   }
   try {
-    const target = new URL(value, window.location.origin);
+    const target = new URL(value, "https://ondar.invalid");
     if (
-      target.origin !== window.location.origin ||
+      target.origin !== "https://ondar.invalid" ||
       target.username ||
       target.password ||
       target.hash
