@@ -247,6 +247,7 @@ export function createBffAccountLinkRouteHandlers(options: {
     if (!safeProvider(providerValue)) return jsonError(404, "NOT_FOUND");
     if (request.method !== "GET") return jsonError(405, "METHOD_NOT_ALLOWED");
     const adapter = adapters(request);
+    if (request.url.length > 8192) return jsonError(400, "INVALID_CALLBACK");
     let callback: URL;
     try { callback = new URL(request.url); } catch { return jsonError(400, "INVALID_CALLBACK"); }
     const expected = callbackUrl(options.callbackUris[providerValue]);
@@ -254,8 +255,10 @@ export function createBffAccountLinkRouteHandlers(options: {
     const codes = callback.searchParams.getAll("code");
     const errors = callback.searchParams.getAll("error");
     if (callback.origin !== expected.origin || callback.pathname !== expected.pathname ||
+        callback.username || callback.password || callback.hash ||
         states.length !== 1 || codes.length > 1 || errors.length > 1 ||
-        (codes.length === 1 && errors.length === 1)) return jsonError(400, "INVALID_CALLBACK");
+        (codes.length === 1 && errors.length === 1) ||
+        callback.searchParams.size > 12) return jsonError(400, "INVALID_CALLBACK");
     const state = states[0];
     if (!state || !stateValid(state)) return jsonError(400, "INVALID_CALLBACK");
     const name = cookieName(state);
