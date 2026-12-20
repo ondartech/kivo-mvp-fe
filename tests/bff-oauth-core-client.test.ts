@@ -32,7 +32,13 @@ function response(payload: unknown, status = 200): Response {
 function makeFetch(...responses: Response[]) {
   const calls: Array<{ url: URL; init: RequestInit }> = [];
   const fetchMock = vi.fn(async (url: URL, init: RequestInit) => {
-    calls.push({ url, init });
+    calls.push({
+      url,
+      init: {
+        ...init,
+        body: init.body instanceof Uint8Array ? Buffer.from(init.body) : init.body,
+      },
+    });
     const next = responses.shift();
     if (!next) throw new Error("unexpected fetch");
     return next;
