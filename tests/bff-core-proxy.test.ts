@@ -178,6 +178,21 @@ describe("BFF Core proxy and CSRF boundary", () => {
     expect(response.headers.get("Set-Cookie")).toBeNull();
   });
 
+
+  it("rejects credential-like query names regardless of camelCase or separators", async () => {
+    for (const name of ["accessToken", "refresh_token", "id-Token", "clientSecret", "apiKey", "codeVerifier"]) {
+      const h = makeProxy();
+      const request = new Request(
+        `${ORIGIN}/api/bff/core/organizations/org-1/memberships?${name}=sensitive`,
+        { headers: { Cookie: sessionCookie(), "Sec-Fetch-Site": "same-origin" } },
+      );
+      const response = await h.proxy.handle(request, ["organizations", "org-1", "memberships"]);
+      expect(response.status).toBe(400);
+      expect(h.fetchMock).not.toHaveBeenCalled();
+      expect(h.runtime.raw.resolveSession).not.toHaveBeenCalled();
+    }
+  });
+
   it("rejects unsafe requests without an exact Origin and valid session-bound CSRF token", async () => {
     const h = makeProxy();
     const request = new Request(`${ORIGIN}/api/bff/core/organizations/org-1/customers`, {

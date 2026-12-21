@@ -1,23 +1,17 @@
 "use client";
 
-import { fetchWithAuth } from "@/lib/api-client";
 import { env } from "@/lib/env";
+import { fetchWithBff, logoutBffSession } from "@/lib/bff-browser-client";
 
 const API = env.NEXT_PUBLIC_API_URL.replace(/\/$/, "");
 
 export type OAuthProvider = "google" | "microsoft";
-export type OAuthStartRes = {
-  authorization_url: string;
-  state: string;
-  code_verifier: string;
-};
+export type OAuthStartRes = { authorization_url: string };
 
+/** Browser-visible authentication metadata only; Core tokens are server-owned. */
 export type LoginRes = {
-  access_token: string;
-  refresh_token: string;
-  expires_in: number;
-  user: { id: string; email: string };
-  memberships: Array<{ organization_id: string; role: string; status: string }>;
+  user?: { id: string; email: string };
+  memberships?: Array<{ organization_id: string; role: string; status: string }>;
 };
 
 export type AuthMethod = {
@@ -28,234 +22,215 @@ export type AuthMethod = {
   can_disconnect: boolean;
 };
 
-export type OAuthTransaction = {
-  provider: OAuthProvider;
-  state: string;
-  codeVerifier: string;
-  redirectUri?: string;
-};
-
 export class AuthApiError extends Error {
   code?: string;
   status: number;
+  retryAfter?: string | null;
 
-  constructor(message: string, status: number, code?: string) {
+  constructor(message: string, status: number, code?: string, retryAfter?: string | null) {
     super(message);
     this.name = "AuthApiError";
     this.status = status;
     this.code = code;
+    this.retryAfter = retryAfter;
   }
 }
 
 async function parseAuthError(res: Response, fallback: string): Promise<AuthApiError> {
   const body = await res.json().catch(() => ({}));
   return new AuthApiError(
-    body?.error?.message || fallback,
+    body?.detail?.message || body?.error?.message || fallback,
     res.status,
-    body?.error?.code,
+    body?.detail?.code || body?.error?.code,
+    res.headers.get("Retry-After"),
   );
 }
 
-async function requestJson<T>(
-  url: string,
+async function requestBffJson<T>(
+  path: string,
   init: RequestInit,
   fallback: string,
 ): Promise<T> {
-  const res = await fetchWithAuth(url, init);
+  const res = await fetchWithBff(path, init);
   if (!res.ok) throw await parseAuthError(res, fallback);
+  if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
 }
 
-function oauthIndexKey(state: string) {
-  return `ondar_oauth_index:${state}`;
-}
-
-function oauthTransactionKey(provider: OAuthProvider, state: string) {
-  return `ondar_oauth:${provider}:${state}`;
-}
-
-export function rememberOAuthTransaction(transaction: OAuthTransaction) {
-  sessionStorage.setItem(oauthIndexKey(transaction.state), transaction.provider);
-  sessionStorage.setItem(
-    oauthTransactionKey(transaction.provider, transaction.state),
-    JSON.stringify(transaction),
-  );
-}
-
-export function loadOAuthTransaction(state: string): OAuthTransaction | null {
-  const provider = sessionStorage.getItem(oauthIndexKey(state));
-  if (provider !== "google" && provider !== "microsoft") return null;
-
-  const raw = sessionStorage.getItem(oauthTransactionKey(provider, state));
-  if (!raw) return null;
-
+async function requestPublicJson<T>(
+  path: string,
+  init: RequestInit,
+  fallback: string,
+): Promise<T> {
+  let response: Response;
   try {
-    const parsed = JSON.parse(raw) as OAuthTransaction;
-    if (
-      parsed.provider !== provider ||
-      parsed.state !== state ||
-      !parsed.codeVerifier
-    ) {
-      return null;
-    }
-    return parsed;
+    response = await fetch(`${API}${path}`, {
+      ...init,
+      credentials: "omit",
+      cache: "no-store",
+      redirect: "error",
+    });
   } catch {
-    return null;
+    throw new AuthApiError(fallback, 503, "AUTH_SERVICE_UNAVAILABLE");
   }
+  if (!response.ok) throw await parseAuthError(response, fallback);
+  return response.json() as Promise<T>;
 }
 
-export function clearOAuthTransaction(transaction: OAuthTransaction) {
-  sessionStorage.removeItem(oauthIndexKey(transaction.state));
-  sessionStorage.removeItem(
-    oauthTransactionKey(transaction.provider, transaction.state),
-  );
-}
-
-export async function startOAuth(
-  provider: OAuthProvider,
-  redirectUri?: string,
-): Promise<OAuthStartRes> {
-  const url = new URL(`${API}/api/v1/auth/${provider}/start`);
-  if (provider === "google" && redirectUri) {
-    url.searchParams.set("redirect_uri", redirectUri);
-  }
-
-  return requestJson<OAuthStartRes>(
-    url.toString(),
-    { method: "GET" },
-    `Failed to start ${provider === "google" ? "Google" : "Microsoft"} sign-in`,
-  );
+/**
+ * OAuth initiation is a same-origin BFF navigation. The server owns state,
+ * PKCE verifier, callback binding, code exchange and session creation.
+ */
+export async function startOAuth(provider: OAuthProvider): Promise<OAuthStartRes> {
+  return { authorization_url: `/api/bff/oauth/${provider}/start` };
 }
 
 export async function beginOAuth(
   provider: OAuthProvider,
-  redirectUri = `${window.location.origin}/auth/callback`,
+  _redirectUri?: string,
 ): Promise<string> {
-  const start = await startOAuth(provider, redirectUri);
-  rememberOAuthTransaction({
-    provider,
-    state: start.state,
-    codeVerifier: start.code_verifier,
-    redirectUri: provider === "google" ? redirectUri : undefined,
-  });
-  return start.authorization_url;
+  const result = await startOAuth(provider);
+  return result.authorization_url;
 }
 
+/** Browser code exchange is intentionally disabled; the BFF callback owns it. */
 export async function exchangeOAuthCode(
-  transaction: OAuthTransaction,
-  code: string,
-): Promise<LoginRes> {
-  const body =
-    transaction.provider === "google"
-      ? {
-          code,
-          state: transaction.state,
-          code_verifier: transaction.codeVerifier,
-          redirect_uri: transaction.redirectUri,
-        }
-      : {
-          code,
-          state: transaction.state,
-          code_verifier: transaction.codeVerifier,
-        };
-
-  return requestJson<LoginRes>(
-    `${API}/api/v1/auth/${transaction.provider}/exchange`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    },
-    `${transaction.provider === "google" ? "Google" : "Microsoft"} sign-in failed`,
+  _transaction: unknown,
+  _code: string,
+): Promise<never> {
+  throw new AuthApiError(
+    "OAuth code exchange is handled by the secure server callback",
+    400,
+    "OAUTH_SERVER_HANDOFF_REQUIRED",
   );
 }
 
-// Compatibility exports for existing callers while auth surfaces move to the
-// provider-neutral transaction helpers.
-export const startGoogleOAuth = (redirectUri?: string) =>
-  startOAuth("google", redirectUri);
+export const startGoogleOAuth = () => startOAuth("google");
+export const startMicrosoftOAuth = () => startOAuth("microsoft");
 
-export async function exchangeGoogleCode(params: {
+export async function exchangeGoogleCode(_params: {
   code: string;
   state: string;
   code_verifier?: string;
   redirect_uri?: string;
-}): Promise<LoginRes> {
-  if (!params.code_verifier) {
-    throw new AuthApiError("Missing Google PKCE verifier", 400, "OAUTH_STATE_INVALID");
-  }
-  return exchangeOAuthCode(
-    {
-      provider: "google",
-      state: params.state,
-      codeVerifier: params.code_verifier,
-      redirectUri: params.redirect_uri,
-    },
-    params.code,
-  );
+}): Promise<never> {
+  return exchangeOAuthCode(null, "");
 }
 
-export const startMicrosoftOAuth = () => startOAuth("microsoft");
-
-export async function exchangeMicrosoftCode(params: {
+export async function exchangeMicrosoftCode(_params: {
   code: string;
   state: string;
   code_verifier: string;
+}): Promise<never> {
+  return exchangeOAuthCode(null, "");
+}
+
+
+export async function loginWithPassword(input: {
+  email: string;
+  password: string;
+  loginProof?: string | null;
 }): Promise<LoginRes> {
-  return exchangeOAuthCode(
+  const headers = new Headers({ "Content-Type": "application/json" });
+  if (input.loginProof) headers.set("X-Ondar-Login-Proof", input.loginProof);
+  let response: Response;
+  try {
+    response = await fetch("/api/bff/auth/login", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ email: input.email, password: input.password }),
+      credentials: "same-origin",
+      mode: "same-origin",
+      redirect: "error",
+      cache: "no-store",
+    });
+  } catch {
+    throw new AuthApiError("Sign-in is temporarily unavailable", 503, "AUTH_SERVICE_UNAVAILABLE");
+  }
+  if (!response.ok) throw await parseAuthError(response, "Sign in failed");
+  return response.json() as Promise<LoginRes>;
+}
+
+
+export async function signupWithPassword(input: {
+  email: string;
+  password: string;
+}): Promise<{ message?: string }> {
+  return requestPublicJson<{ message?: string }>(
+    "/api/v1/auth/signup",
     {
-      provider: "microsoft",
-      state: params.state,
-      codeVerifier: params.code_verifier,
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: input.email, password: input.password }),
     },
-    params.code,
+    "Sign up failed",
   );
 }
 
 export async function listAuthMethods(): Promise<{ methods: AuthMethod[] }> {
-  return requestJson<{ methods: AuthMethod[] }>(
-    `${API}/api/v1/auth/methods`,
+  return requestBffJson<{ methods: AuthMethod[] }>(
+    "/api/bff/core/auth/methods",
     { method: "GET" },
     "Failed to load authentication methods",
   );
 }
 
-export async function linkGoogleAccount(params: {
-  password: string;
-  code: string;
-  state: string;
-  code_verifier?: string;
-  redirect_uri?: string;
-}): Promise<{ message: string }> {
-  return requestJson<{ message: string }>(
-    `${API}/api/v1/auth/google/link`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(params),
-    },
-    "Failed to link Google account",
+export async function startGoogleAccountLink(): Promise<{ authorization_url: string }> {
+  return requestBffJson<{ authorization_url: string }>(
+    "/api/bff/account-link/google/start",
+    { method: "POST" },
+    "Failed to start Google account linking",
   );
 }
 
+export async function linkGoogleAccount(input: {
+  password: string;
+  state: string;
+}): Promise<{ message: string }> {
+  if (!input || typeof input.password !== "string" || typeof input.state !== "string") {
+    throw new AuthApiError("Invalid account-link request", 400, "INVALID_REQUEST");
+  }
+  const response = await fetchWithBff("/api/bff/account-link/google/complete", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ password: input.password, state: input.state }),
+  });
+  if (!response.ok) throw await parseAuthError(response, "Failed to link Google account");
+  return response.json() as Promise<{ message: string }>;
+}
+
 export async function unlinkGoogleAccount(): Promise<{ message: string }> {
-  return requestJson<{ message: string }>(
-    `${API}/api/v1/auth/google/unlink`,
+  return requestBffJson<{ message: string }>(
+    "/api/bff/core/auth/google/unlink",
     { method: "DELETE" },
     "Failed to unlink Google account",
   );
 }
 
+export async function linkMicrosoftAccount(): Promise<{ authorization_url: string }> {
+  return requestBffJson<{ authorization_url: string }>(
+    "/api/bff/account-link/microsoft/start",
+    { method: "POST" },
+    "Failed to start Microsoft account linking",
+  );
+}
+
+export const startMicrosoftAccountLink = linkMicrosoftAccount;
+
 export async function unlinkMicrosoftAccount(): Promise<{ message: string }> {
-  return requestJson<{ message: string }>(
-    `${API}/api/v1/auth/microsoft/unlink`,
+  return requestBffJson<{ message: string }>(
+    "/api/bff/core/auth/microsoft/unlink",
     { method: "DELETE" },
     "Failed to unlink Microsoft account",
   );
 }
 
+export async function logout(): Promise<void> {
+  const response = await logoutBffSession();
+  if (!response.ok) throw await parseAuthError(response, "Failed to sign out");
+}
 
-// AUTH-RES-006 — provider-independent challenge handshake. Proof never authenticates.
+// AUTH-RES-006 — challenge endpoints remain public and never receive a BFF session cookie.
 export type LoginChallengeStart = {
   challenge_token: string;
   attempt_id: string;
@@ -267,8 +242,8 @@ export type LoginChallengeStart = {
 export type LoginChallengeCompleted = { login_proof: string; expires_in: number };
 
 export async function startLoginChallenge(email: string): Promise<LoginChallengeStart> {
-  return requestJson<LoginChallengeStart>(
-    `${API}/api/v1/auth/admission/challenge/start`,
+  return requestPublicJson<LoginChallengeStart>(
+    "/api/v1/auth/admission/challenge/start",
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -283,8 +258,8 @@ export async function completeLoginChallenge(
   challenge: LoginChallengeStart,
   providerToken: string,
 ): Promise<LoginChallengeCompleted> {
-  return requestJson<LoginChallengeCompleted>(
-    `${API}/api/v1/auth/admission/challenge/complete`,
+  return requestPublicJson<LoginChallengeCompleted>(
+    "/api/v1/auth/admission/challenge/complete",
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },

@@ -68,39 +68,33 @@ async function readJson(response: Response): Promise<unknown> {
   }
   if (!response.body) throw new BffOAuthCoreClientError();
 
-  const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
+  let bytes: Uint8Array | null = null;
   let total = 0;
   try {
+    const reader = response.body.getReader();
     while (true) {
       const part = await reader.read();
       if (part.done) break;
       total += part.value.byteLength;
       if (total > MAX_RESPONSE_BYTES) {
-        try {
-          await reader.cancel();
-        } catch {
-          // Preserve the bounded-response failure.
-        }
+        try { await reader.cancel(); } catch { /* bounded response failure */ }
         throw new BffOAuthCoreClientError();
       }
       chunks.push(part.value);
     }
+    bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) as unknown;
   } catch {
     throw new BffOAuthCoreClientError();
-  }
-
-  const bytes = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  try {
-    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-    return JSON.parse(text) as unknown;
-  } catch {
-    throw new BffOAuthCoreClientError();
+  } finally {
+    bytes?.fill(0);
+    for (const chunk of chunks) chunk.fill(0);
   }
 }
 
@@ -144,7 +138,7 @@ function validateLoginResult(value: unknown): BffOAuthLoginResult {
   const memberships = result.memberships;
   if (
     !boundedString(result.access_token, 1, 16384) ||
-    !boundedString(result.refresh_token, 43, 512) ||
+    !boundedString(result.refresh_token, 43, 128) ||
     !Number.isSafeInteger(result.expires_in) ||
     (result.expires_in as number) < 1 ||
     (result.expires_in as number) > 3600 ||
@@ -209,10 +203,14 @@ export function createBffOAuthCoreClient(options: CoreClientOptions): BffOAuthCo
     if (init.body !== undefined) headers.set("Content-Type", "application/json");
     if (bearerToken) headers.set("Authorization", `Bearer ${bearerToken}`);
 
+    const requestBody = typeof init.body === "string"
+      ? Buffer.from(init.body, "utf8")
+      : null;
     let response: Response;
     try {
       response = await requestFetch(new URL(path, baseUrl), {
         ...init,
+        ...(requestBody ? { body: requestBody } : {}),
         headers,
         cache: "no-store",
         credentials: "omit",
@@ -220,8 +218,10 @@ export function createBffOAuthCoreClient(options: CoreClientOptions): BffOAuthCo
         signal: AbortSignal.timeout(timeoutMs),
       });
     } catch {
+      requestBody?.fill(0);
       throw new BffOAuthCoreClientError();
     }
+    requestBody?.fill(0);
 
     if (response.status === 204) {
       if (!response.ok) throw new BffOAuthCoreClientError();

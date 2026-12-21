@@ -39,6 +39,19 @@ export default function BusinessSettingsPage() {
         </CardContent>
       </Card>
 
+
+      <Card>
+        <CardContent className="p-5">
+          <div className="font-medium">Security & sign-in</div>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Manage your password and connected Google or Microsoft sign-in methods.
+          </p>
+          <Button variant="outline" size="sm" className="mt-3" asChild>
+            <Link href="/app/settings/security">Manage sign-in methods</Link>
+          </Button>
+        </CardContent>
+      </Card>
+
       <Card>
         <CardContent className="p-5">
           <div className="font-medium">Tax authority</div>

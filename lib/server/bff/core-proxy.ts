@@ -9,6 +9,7 @@ import {
   verifyBffCsrfToken,
 } from "@/lib/server/bff/csrf-protection";
 import { resolveCoreProxyOperation } from "@/lib/server/bff/core-proxy-policy";
+import { parseBffCredentialPayload } from "@/lib/server/bff/credential-payload";
 import type { BffRuntime } from "@/lib/server/bff/runtime";
 import {
   BffCredentialReadError,
@@ -38,14 +39,13 @@ const DEFAULT_MAX_REQUEST_BYTES = 10 * 1024 * 1024;
 const MAX_COOKIE_HEADER_BYTES = 16 * 1024;
 const MAX_QUERY_BYTES = 8 * 1024;
 const MAX_QUERY_CREDENTIAL_NAMES = new Set([
-  "access_token",
-  "refresh_token",
-  "id_token",
+  "accesstoken",
+  "refreshtoken",
+  "idtoken",
   "authorization",
-  "code_verifier",
-  "client_secret",
-  "api_key",
-  "api-key",
+  "codeverifier",
+  "clientsecret",
+  "apikey",
   "password",
   "token",
 ]);
@@ -261,7 +261,7 @@ function requestPathMatches(url: URL, pathSegments: readonly string[]): boolean 
 function validateQuery(url: URL): boolean {
   if (url.search.length > MAX_QUERY_BYTES) return false;
   for (const key of url.searchParams.keys()) {
-    if (MAX_QUERY_CREDENTIAL_NAMES.has(key.toLowerCase())) return false;
+    if (MAX_QUERY_CREDENTIAL_NAMES.has(key.toLowerCase().replace(/[-_]/g, ""))) return false;
   }
   return true;
 }
@@ -311,51 +311,18 @@ async function readBoundedRequestBody(
       }
       chunks.push(part.value);
     }
+    if (total === 0) return Buffer.alloc(0);
+    const copies = chunks.map((chunk) => Buffer.from(chunk));
+    try {
+      return Buffer.concat(copies, total);
+    } finally {
+      for (const copy of copies) copy.fill(0);
+    }
   } catch (error) {
     if (error instanceof RequestBodyTooLargeError) throw error;
     throw new RequestBodyInvalidError();
-  }
-
-  if (total === 0) return Buffer.alloc(0);
-  return Buffer.concat(chunks.map((chunk) => Buffer.from(chunk)), total);
-}
-
-function parseCredentialPayload(value: Uint8Array): {
-  accessToken: string;
-  accessTokenExpiresAt: number;
-} | null {
-  try {
-    const parsed: unknown = JSON.parse(
-      new TextDecoder("utf-8", { fatal: true }).decode(value),
-    );
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
-    const payload = parsed as Record<string, unknown>;
-    const keys = Object.keys(payload).sort();
-    if (
-      keys.length !== 4 ||
-      keys[0] !== "access_token" ||
-      keys[1] !== "access_token_expires_at" ||
-      keys[2] !== "refresh_token" ||
-      keys[3] !== "version" ||
-      payload.version !== 1 ||
-      typeof payload.access_token !== "string" ||
-      payload.access_token.length < 1 ||
-      payload.access_token.length > 16_384 ||
-      typeof payload.refresh_token !== "string" ||
-      payload.refresh_token.length < 43 ||
-      payload.refresh_token.length > 512 ||
-      typeof payload.access_token_expires_at !== "string"
-    ) {
-      return null;
-    }
-    const expiresAt = Date.parse(payload.access_token_expires_at);
-    if (!Number.isFinite(expiresAt)) return null;
-    return {
-      accessToken: payload.access_token,
-      accessTokenExpiresAt: expiresAt,
-    };
-  } catch {
-    return null;
+  } finally {
+    for (const chunk of chunks) chunk.fill(0);
   }
 }
 
@@ -609,7 +576,7 @@ export function createBffCoreProxy(options: CoreProxyOptions): BffCoreProxy {
         const dispatch = await options.sessions.dispatch(
           sessionHandle,
           async ({ credentialPayload }) => {
-            const credentials = parseCredentialPayload(credentialPayload);
+            const credentials = parseBffCredentialPayload(credentialPayload);
             if (!credentials) {
               return jsonError(
                 503,
@@ -629,6 +596,7 @@ export function createBffCoreProxy(options: CoreProxyOptions): BffCoreProxy {
               return jsonError(400, "INVALID_REQUEST", "Request headers are invalid");
             }
 
+            const upstreamBody = body === null ? null : Buffer.from(body);
             const init: RequestInit = {
               method: operation.method,
               headers,
@@ -636,7 +604,7 @@ export function createBffCoreProxy(options: CoreProxyOptions): BffCoreProxy {
               credentials: "omit",
               redirect: "manual",
               signal: AbortSignal.timeout(timeoutMs),
-              body: body === null ? undefined : Buffer.from(body),
+              body: upstreamBody ?? undefined,
             };
 
             // Invoke fetch before the first await: this is the durable admission's
@@ -645,6 +613,7 @@ export function createBffCoreProxy(options: CoreProxyOptions): BffCoreProxy {
             try {
               upstreamPromise = requestFetch(target, init);
             } catch {
+              upstreamBody?.fill(0);
               return jsonError(
                 502,
                 "CORE_PROXY_UNAVAILABLE",
@@ -660,6 +629,8 @@ export function createBffCoreProxy(options: CoreProxyOptions): BffCoreProxy {
                 "CORE_PROXY_UNAVAILABLE",
                 "The requested service is temporarily unavailable",
               );
+            } finally {
+              upstreamBody?.fill(0);
             }
           },
         );

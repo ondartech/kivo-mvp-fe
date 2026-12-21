@@ -160,7 +160,7 @@ function validateProvider(provider: string): asserts provider is BffOAuthProvide
 }
 
 function validateState(state: string): void {
-  if (!/^[A-Za-z0-9_-]{32,128}$/.test(state)) {
+  if (!/^[A-Za-z0-9._~-]{32,128}$/.test(state)) {
     throw new BffOAuthFlowError();
   }
 }
@@ -243,8 +243,8 @@ function validateAuthorizationUrl(
     redirectUris[0] !== redirectUri ||
     responseTypes.length !== 1 ||
     responseTypes[0] !== "code" ||
-    nonces.length !== 1 ||
-    !/^[A-Za-z0-9_-]{32,128}$/.test(nonces[0] ?? "") ||
+    (provider === "microsoft" && (nonces.length !== 1 || !/^[A-Za-z0-9._~-]{32,128}$/.test(nonces[0] ?? ""))) ||
+    (provider === "google" && nonces.length !== 0) ||
     clientIds.length !== 1 ||
     !clientIds[0] ||
     clientIds[0].length > 512 ||
@@ -279,7 +279,7 @@ function isTransaction(value: unknown): value is BffOAuthTransaction {
     transaction.version === 1 &&
     (transaction.provider === "google" || transaction.provider === "microsoft") &&
     typeof transaction.state === "string" &&
-    /^[A-Za-z0-9_-]{32,128}$/.test(transaction.state) &&
+    /^[A-Za-z0-9._~-]{32,128}$/.test(transaction.state) &&
     typeof transaction.codeVerifier === "string" &&
     /^[A-Za-z0-9._~-]{43,128}$/.test(transaction.codeVerifier) &&
     typeof transaction.redirectUri === "string" &&
@@ -302,7 +302,7 @@ function serializeCredentialPayload(
     login.access_token.length > 16384 ||
     typeof login.refresh_token !== "string" ||
     login.refresh_token.length < 43 ||
-    login.refresh_token.length > 512 ||
+    login.refresh_token.length > 128 ||
     !Number.isSafeInteger(login.expires_in) ||
     login.expires_in < 1 ||
     login.expires_in > 3600 ||
@@ -355,7 +355,12 @@ export async function startBffOAuth(
   validateProvider(providerValue);
   const callbackUrl = validateCallbackUri(dependencies.callbackUris[providerValue]);
   const requestOrigin = request.headers?.get("origin");
-  if (!requestOrigin || requestOrigin !== callbackUrl.origin) {
+  const fetchSite = request.headers?.get("sec-fetch-site");
+  if (
+    !requestOrigin ||
+    requestOrigin !== callbackUrl.origin ||
+    (fetchSite !== null && fetchSite !== undefined && fetchSite !== "same-origin")
+  ) {
     throw new BffOAuthFlowError();
   }
   const callbackUri = callbackUrl.toString();

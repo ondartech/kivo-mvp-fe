@@ -1,5 +1,6 @@
 import type {
   BffCredentialEnvelope,
+  BffRefreshClaimResult,
   BffSessionRecord,
   BffSessionStore,
   CreateBffSession,
@@ -14,7 +15,10 @@ export type BffSessionWorkloadRole =
   | "bff.session.credentials.replace"
   | "bff.session.touch"
   | "bff.session.revoke"
-  | "bff.session.dispatch.admit";
+  | "bff.session.dispatch.admit"
+  | "bff.session.refresh.claim"
+  | "bff.session.refresh.release"
+  | "auth.refresh.for_bff";
 
 /**
  * The platform-specific issuer is deliberately injected. Its implementation
@@ -126,6 +130,36 @@ function toEnvelope(value: BffCredentialEnvelope): Record<string, unknown> {
   };
 }
 
+function parseRefreshClaim(
+  value: unknown,
+  input: { sessionId: string; attemptId: string; expectedVersion: number },
+): BffRefreshClaimResult {
+  if (
+    !isObject(value) ||
+    value.session_id !== input.sessionId ||
+    value.attempt_id !== input.attemptId ||
+    value.expected_version !== input.expectedVersion ||
+    !["ACQUIRED", "IN_PROGRESS", "STALE", "OUTCOME_UNKNOWN"].includes(
+      String(value.status),
+    ) ||
+    !(
+      value.lease_expires_at === null ||
+      isTimestamp(value.lease_expires_at)
+    )
+  ) {
+    throw new BffCoreSessionClientError();
+  }
+  const status = value.status as BffRefreshClaimResult["status"];
+  const leaseExpiresAt = value.lease_expires_at as string | null;
+  if (
+    (status === "ACQUIRED" || status === "IN_PROGRESS") !==
+    (leaseExpiresAt !== null)
+  ) {
+    throw new BffCoreSessionClientError();
+  }
+  return { status, leaseExpiresAt };
+}
+
 function parseRecord(value: unknown): BffSessionRecord {
   if (
     !isObject(value) ||
@@ -172,39 +206,42 @@ function parseRecord(value: unknown): BffSessionRecord {
 
 async function readBoundedJson(response: Response): Promise<unknown> {
   const declaredLength = response.headers.get("content-length");
-  if (declaredLength && Number(declaredLength) > MAX_RESPONSE_BYTES) {
+  if (declaredLength !== null && (
+    !/^\d+$/.test(declaredLength) ||
+    !Number.isSafeInteger(Number(declaredLength)) ||
+    Number(declaredLength) > MAX_RESPONSE_BYTES
+  )) {
     throw new BffCoreSessionClientError();
   }
   if (!response.body) throw new BffCoreSessionClientError();
 
-  const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
+  let bytes: Uint8Array | null = null;
   let total = 0;
   try {
+    const reader = response.body.getReader();
     while (true) {
       const part = await reader.read();
       if (part.done) break;
       total += part.value.byteLength;
       if (total > MAX_RESPONSE_BYTES) {
-        await reader.cancel();
+        try { await reader.cancel(); } catch { /* bounded response failure */ }
         throw new BffCoreSessionClientError();
       }
       chunks.push(part.value);
     }
-  } catch {
-    throw new BffCoreSessionClientError();
-  }
-
-  const bytes = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  try {
+    bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
     return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) as unknown;
   } catch {
     throw new BffCoreSessionClientError();
+  } finally {
+    bytes?.fill(0);
+    for (const chunk of chunks) chunk.fill(0);
   }
 }
 
@@ -240,6 +277,7 @@ export function createBffCoreSessionClient(
     }
     if (!isBoundedString(token, 1, 16_384)) throw new BffCoreSessionClientError();
 
+    const requestBody = Buffer.from(JSON.stringify(body), "utf8");
     let response: Response;
     try {
       response = await requestFetch(new URL(path, baseUrl), {
@@ -249,15 +287,17 @@ export function createBffCoreSessionClient(
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify(body),
+        body: requestBody,
         cache: "no-store",
         credentials: "omit",
         redirect: "error",
         signal: AbortSignal.timeout(timeoutMs),
       });
     } catch {
+      requestBody.fill(0);
       throw new BffCoreSessionClientError();
     }
+    requestBody.fill(0);
 
     if (!acceptedStatuses.includes(response.status)) {
       try {
@@ -315,12 +355,21 @@ export function createBffCoreSessionClient(
     },
 
     async replaceCredentials(input: ReplaceBffCredentials): Promise<boolean> {
+      if (
+        !UUID_PATTERN.test(input.sessionId) ||
+        !UUID_PATTERN.test(input.refreshAttemptId) ||
+        !Number.isSafeInteger(input.expectedVersion) ||
+        input.expectedVersion < 1
+      ) {
+        return false;
+      }
       const result = await request(
         "bff.session.credentials.replace",
         `/api/v1/bff/sessions/${encodeURIComponent(input.sessionId)}/credentials`,
         "PUT",
         {
           expected_version: input.expectedVersion,
+          refresh_attempt_id: input.refreshAttemptId,
           credential_envelope: toEnvelope(input.credentialEnvelope),
         },
         [200, 409],
@@ -333,6 +382,62 @@ export function createBffCoreSessionClient(
         isTimestamp(result.payload.idle_expires_at) &&
         isTimestamp(result.payload.absolute_expires_at)
       );
+    },
+
+    async claimRefresh(
+      sessionId: string,
+      expectedVersion: number,
+      attemptId: string,
+    ): Promise<BffRefreshClaimResult> {
+      if (
+        !UUID_PATTERN.test(sessionId) ||
+        !UUID_PATTERN.test(attemptId) ||
+        !Number.isSafeInteger(expectedVersion) ||
+        expectedVersion < 1
+      ) {
+        return { status: "STALE", leaseExpiresAt: null };
+      }
+      const result = await request(
+        "bff.session.refresh.claim",
+        `/api/v1/bff/sessions/${encodeURIComponent(sessionId)}/refresh-claims`,
+        "POST",
+        { expected_version: expectedVersion, attempt_id: attemptId },
+      );
+      return parseRefreshClaim(result.payload, {
+        sessionId,
+        attemptId,
+        expectedVersion,
+      });
+    },
+
+    async releaseRefresh(
+      sessionId: string,
+      expectedVersion: number,
+      attemptId: string,
+    ): Promise<boolean> {
+      if (
+        !UUID_PATTERN.test(sessionId) ||
+        !UUID_PATTERN.test(attemptId) ||
+        !Number.isSafeInteger(expectedVersion) ||
+        expectedVersion < 1
+      ) {
+        return false;
+      }
+      const result = await request(
+        "bff.session.refresh.release",
+        `/api/v1/bff/sessions/${encodeURIComponent(sessionId)}/refresh-claims/release`,
+        "POST",
+        { expected_version: expectedVersion, attempt_id: attemptId },
+      );
+      if (
+        !isObject(result.payload) ||
+        result.payload.session_id !== sessionId ||
+        result.payload.attempt_id !== attemptId ||
+        typeof result.payload.released !== "boolean"
+      ) {
+        throw new BffCoreSessionClientError();
+      }
+      return result.payload.released;
     },
 
     async touch(

@@ -7,6 +7,7 @@ import {
 
 const SESSION_ID = "11111111-1111-4111-8111-111111111111";
 const DISPATCH_ID = "22222222-2222-4222-8222-222222222222";
+const ATTEMPT_ID = "33333333-3333-4333-8333-333333333333";
 const DIGEST = "d".repeat(64);
 const ENVELOPE = {
   version: 1 as const,
@@ -50,7 +51,10 @@ function makeClient(fetchImpl: (input: URL, init: RequestInit) => Promise<Respon
   const client = createBffCoreSessionClient({
     baseUrl: "https://api.getondar.com",
     tokenProvider: { issueAccessToken },
-    fetch: fetchImpl,
+    fetch: async (input, init) => fetchImpl(input, {
+      ...init,
+      body: init.body instanceof Uint8Array ? Buffer.from(init.body) : init.body,
+    }),
   });
   return { client, issueAccessToken };
 }
@@ -105,10 +109,64 @@ describe("Core BFF session HTTP client", () => {
     await expect(client.replaceCredentials({
       sessionId: SESSION_ID,
       expectedVersion: 1,
+      refreshAttemptId: ATTEMPT_ID,
       credentialEnvelope: ENVELOPE,
     })).resolves.toBe(false);
 
     expect(issueAccessToken).toHaveBeenCalledWith("bff.session.credentials.replace");
+    const [, init] = fetchImpl.mock.calls[0];
+    expect(JSON.parse(String(init.body))).toEqual({
+      expected_version: 1,
+      refresh_attempt_id: ATTEMPT_ID,
+      credential_envelope: {
+        version: 1,
+        key_id: ENVELOPE.keyId,
+        algorithm: ENVELOPE.algorithm,
+        ciphertext: ENVELOPE.ciphertext,
+      },
+    });
+  });
+
+  it("claims a single refresh lease with the dedicated endpoint role", async () => {
+    const leaseExpiresAt = "2026-12-20T10:00:30.000Z";
+    const fetchImpl = vi.fn(async () => response({
+      session_id: SESSION_ID,
+      attempt_id: ATTEMPT_ID,
+      expected_version: 1,
+      status: "ACQUIRED",
+      lease_expires_at: leaseExpiresAt,
+    }));
+    const { client, issueAccessToken } = makeClient(fetchImpl);
+
+    await expect(client.claimRefresh(SESSION_ID, 1, ATTEMPT_ID)).resolves.toEqual({
+      status: "ACQUIRED",
+      leaseExpiresAt,
+    });
+
+    expect(issueAccessToken).toHaveBeenCalledWith("bff.session.refresh.claim");
+    const [url, init] = fetchImpl.mock.calls[0];
+    expect(url.toString()).toBe(
+      `https://api.getondar.com/api/v1/bff/sessions/${SESSION_ID}/refresh-claims`,
+    );
+    expect(JSON.parse(String(init.body))).toEqual({
+      expected_version: 1,
+      attempt_id: ATTEMPT_ID,
+    });
+  });
+
+  it("releases only a matching refresh lease", async () => {
+    const fetchImpl = vi.fn(async () => response({
+      session_id: SESSION_ID,
+      attempt_id: ATTEMPT_ID,
+      released: true,
+    }));
+    const { client, issueAccessToken } = makeClient(fetchImpl);
+
+    await expect(client.releaseRefresh(SESSION_ID, 1, ATTEMPT_ID)).resolves.toBe(true);
+    expect(issueAccessToken).toHaveBeenCalledWith("bff.session.refresh.release");
+    expect(fetchImpl.mock.calls[0][0].toString()).toBe(
+      `https://api.getondar.com/api/v1/bff/sessions/${SESSION_ID}/refresh-claims/release`,
+    );
   });
 
   it("requires the locked seven-day idle lifetime and validates touch receipts", async () => {

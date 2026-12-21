@@ -35,6 +35,7 @@ describe("provider-neutral BFF workload token provider", () => {
       iat: 1_800_000_000,
       exp: 1_800_000_120,
       token_use: "bff_workload_access",
+      jti: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/),
       roles: ["bff.session.create"],
     });
     expect(Buffer.from(signaturePart, "base64url")).toHaveLength(384);
@@ -55,7 +56,7 @@ describe("provider-neutral BFF workload token provider", () => {
     expect(decodePart(token.split(".")[0]).alg).toBe("RS256");
   });
 
-  it("rejects roles outside the six explicitly granted BFF operations", async () => {
+  it("issues the three dedicated refresh roles", async () => {
     const provider = createBffWorkloadTokenProvider({
       issuer: "issuer",
       audience: "audience",
@@ -65,7 +66,27 @@ describe("provider-neutral BFF workload token provider", () => {
       now: () => 1_800_000_000,
     });
 
-    await expect(provider.issueAccessToken("auth.refresh.for_bff" as never)).rejects.toBeInstanceOf(
+    for (const role of [
+      "bff.session.refresh.claim",
+      "bff.session.refresh.release",
+      "auth.refresh.for_bff",
+    ] as const) {
+      const token = await provider.issueAccessToken(role);
+      expect(decodePart(token.split(".")[1]).roles).toEqual([role]);
+    }
+  });
+
+  it("rejects roles outside the explicitly granted BFF operations", async () => {
+    const provider = createBffWorkloadTokenProvider({
+      issuer: "issuer",
+      audience: "audience",
+      subject: "subject",
+      algorithm: "RS256",
+      signer: { sign: async () => new Uint8Array(256).fill(1) },
+      now: () => 1_800_000_000,
+    });
+
+    await expect(provider.issueAccessToken("bff.auth.refresh" as never)).rejects.toBeInstanceOf(
       BffWorkloadTokenIssuanceError,
     );
   });
@@ -122,4 +143,50 @@ describe("provider-neutral BFF workload token provider", () => {
       BffWorkloadTokenIssuanceError,
     );
   });
+
+  it("includes the configured verification key ID in the JOSE header", async () => {
+    const provider = createBffWorkloadTokenProvider({
+      issuer: "issuer",
+      audience: "audience",
+      subject: "subject",
+      algorithm: "RS256",
+      keyId: "active-2026-12",
+      signer: { sign: async () => new Uint8Array(256).fill(1) },
+      now: () => 1_800_000_000,
+    });
+    const token = await provider.issueAccessToken("bff.session.lookup");
+    expect(decodePart(token.split(".")[0])).toEqual({
+      alg: "RS256",
+      typ: "JWT",
+      kid: "active-2026-12",
+    });
+  });
+
+  it("rejects malformed configured verification key IDs", () => {
+    expect(() => createBffWorkloadTokenProvider({
+      issuer: "issuer",
+      audience: "audience",
+      subject: "subject",
+      algorithm: "RS256",
+      keyId: "bad key id",
+      signer: { sign: async () => new Uint8Array(256).fill(1) },
+    })).toThrow(BffWorkloadTokenIssuanceError);
+  });
 });
+
+
+  it("issues a fresh cryptographically random jti for every workload token", async () => {
+    const provider = createBffWorkloadTokenProvider({
+      issuer: "issuer",
+      audience: "audience",
+      subject: "subject",
+      algorithm: "RS256",
+      signer: { sign: async () => new Uint8Array(256).fill(1) },
+      now: () => 1_800_000_000,
+    });
+    const first = decodePart((await provider.issueAccessToken("bff.session.lookup")).split(".")[1]);
+    const second = decodePart((await provider.issueAccessToken("bff.session.lookup")).split(".")[1]);
+    expect(first.jti).toEqual(expect.stringMatching(/^[0-9a-f-]{36}$/));
+    expect(second.jti).toEqual(expect.stringMatching(/^[0-9a-f-]{36}$/));
+    expect(first.jti).not.toBe(second.jti);
+  });

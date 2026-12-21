@@ -8,6 +8,8 @@ function validDependencies() {
     create: vi.fn(),
     findActiveByDigest: vi.fn(),
     replaceCredentials: vi.fn(),
+    claimRefresh: vi.fn(),
+    releaseRefresh: vi.fn(),
     touch: vi.fn(),
     revoke: vi.fn(),
     admitDispatch: vi.fn(),
@@ -40,6 +42,10 @@ describe("BFF runtime composition", () => {
     expect(typeof runtime.createSession).toBe("function");
     expect(typeof runtime.resolveSession).toBe("function");
     expect(typeof runtime.touchSession).toBe("function");
+    expect(typeof runtime.readCredentials).toBe("function");
+    expect(typeof runtime.claimRefresh).toBe("function");
+    expect(typeof runtime.releaseRefresh).toBe("function");
+    expect(typeof runtime.replaceCredentials).toBe("function");
     expect(typeof runtime.revokeSession).toBe("function");
     expect(typeof runtime.dispatch).toBe("function");
   });

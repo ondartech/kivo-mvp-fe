@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import type {
   BffSessionWorkloadRole,
   BffWorkloadTokenProvider,
@@ -24,6 +26,7 @@ type ProviderOptions = {
   audience: string;
   subject: string;
   algorithm: BffWorkloadSigningAlgorithm;
+  keyId?: string;
   signer: BffWorkloadJwtSigner;
   ttlSeconds?: number;
   now?: () => number;
@@ -36,6 +39,9 @@ const ALLOWED_ROLES = new Set<BffSessionWorkloadRole>([
   "bff.session.touch",
   "bff.session.revoke",
   "bff.session.dispatch.admit",
+  "bff.session.refresh.claim",
+  "bff.session.refresh.release",
+  "auth.refresh.for_bff",
 ]);
 const BASE64URL_PATTERN = /^[A-Za-z0-9_-]+$/;
 const DEFAULT_TTL_SECONDS = 120;
@@ -68,6 +74,7 @@ export function createBffWorkloadTokenProvider(
     !validIdentityClaim(options.audience, 255) ||
     !validIdentityClaim(options.subject, 255) ||
     (options.algorithm !== "RS256" && options.algorithm !== "PS256") ||
+    (options.keyId !== undefined && (typeof options.keyId !== "string" || !/^[A-Za-z0-9._-]{1,64}$/.test(options.keyId))) ||
     !options.signer ||
     typeof options.signer.sign !== "function"
   ) {
@@ -91,6 +98,7 @@ export function createBffWorkloadTokenProvider(
         const header = encodeJson({
           alg: options.algorithm,
           typ: "JWT",
+          ...(options.keyId ? { kid: options.keyId } : {}),
         });
         const payload = encodeJson({
           iss: options.issuer,
@@ -99,6 +107,7 @@ export function createBffWorkloadTokenProvider(
           iat: now,
           exp: now + ttlSeconds,
           token_use: "bff_workload_access",
+          jti: randomUUID(),
           roles: [role],
         });
         const signingInput = Buffer.from(`${header}.${payload}`, "utf8");

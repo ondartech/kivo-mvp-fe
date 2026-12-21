@@ -18,7 +18,7 @@ type ProtectorOptions = {
 };
 
 const PURPOSE = "ondar-bff-oauth-transaction:v1";
-const STATE_PATTERN = /^[A-Za-z0-9_-]{32,128}$/;
+const STATE_PATTERN = /^[A-Za-z0-9._~-]{32,128}$/;
 const KEY_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const BASE64URL_PATTERN = /^[A-Za-z0-9_-]+$/;
 
@@ -35,17 +35,32 @@ function decodeCanonical(value: string, minBytes: number, maxBytes: number): Buf
   return decoded;
 }
 
+function encodeState(state: string): string {
+  return Buffer.from(state, "utf8").toString("base64url");
+}
+
+function decodeState(value: string): string {
+  const decoded = decodeCanonical(value, 24, 128);
+  try {
+    const state = decoded.toString("utf8");
+    if (!STATE_PATTERN.test(state) || encodeState(state) !== value) {
+      throw new BffOAuthTransactionProtectionError();
+    }
+    return state;
+  } finally {
+    decoded.fill(0);
+  }
+}
+
 function associatedData(state: string): Buffer {
   if (!STATE_PATTERN.test(state)) throw new BffOAuthTransactionProtectionError();
   return Buffer.from(`${PURPOSE}:${state}`, "utf8");
 }
 
 /**
- * AES-256-GCM protector for the short-lived browser OAuth transaction.
- *
- * Key material and rotation policy are supplied by the server composition
- * root. Keep the active key plus explicitly accepted previous key IDs in the
- * map; never discover keys from a token or remote URL.
+ * AES-256-GCM protector for short-lived browser OAuth transactions.
+ * v2 base64url-encodes state before placing it in the dot-delimited envelope.
+ * v1 remains readable during the short cookie lifetime for compatibility.
  */
 export function createAesGcmOAuthTransactionProtector(
   options: ProtectorOptions,
@@ -89,9 +104,9 @@ export function createAesGcmOAuthTransactionProtector(
         ]);
         const tag = cipher.getAuthTag();
         const envelope = [
-          "v1",
+          "v2",
           options.activeKeyId,
-          transaction.state,
+          encodeState(transaction.state),
           iv.toString("base64url"),
           ciphertext.toString("base64url"),
           tag.toString("base64url"),
@@ -109,35 +124,46 @@ export function createAesGcmOAuthTransactionProtector(
           throw new BffOAuthTransactionProtectionError();
         }
         const parts = value.split(".");
-        if (parts.length !== 6 || parts[0] !== "v1") {
+        if (parts.length !== 6 || (parts[0] !== "v1" && parts[0] !== "v2")) {
           throw new BffOAuthTransactionProtectionError();
         }
-        const [, keyId, state, ivPart, ciphertextPart, tagPart] = parts;
+        const [version, keyId, statePart, ivPart, ciphertextPart, tagPart] = parts;
+        const state = version === "v2" ? decodeState(statePart) : statePart;
         if (!KEY_ID_PATTERN.test(keyId) || !STATE_PATTERN.test(state)) {
           throw new BffOAuthTransactionProtectionError();
         }
         const key = keys.get(keyId);
         if (!key) throw new BffOAuthTransactionProtectionError();
         const iv = decodeCanonical(ivPart, 12, 12);
-        const ciphertext = decodeCanonical(ciphertextPart, 2, 2048);
-        const tag = decodeCanonical(tagPart, 16, 16);
-        const decipher = createDecipheriv("aes-256-gcm", key, iv);
-        decipher.setAAD(associatedData(state));
-        decipher.setAuthTag(tag);
-        const plaintext = Buffer.concat([
-          decipher.update(ciphertext),
-          decipher.final(),
-        ]);
-        const parsed: unknown = JSON.parse(plaintext.toString("utf8"));
-        if (
-          !parsed ||
-          typeof parsed !== "object" ||
-          !("state" in parsed) ||
-          parsed.state !== state
-        ) {
-          throw new BffOAuthTransactionProtectionError();
+        let ciphertext: Buffer | null = null;
+        let tag: Buffer | null = null;
+        let plaintext: Buffer | null = null;
+        try {
+          ciphertext = decodeCanonical(ciphertextPart, 2, 2048);
+          tag = decodeCanonical(tagPart, 16, 16);
+          const decipher = createDecipheriv("aes-256-gcm", key, iv);
+          decipher.setAAD(associatedData(state));
+          decipher.setAuthTag(tag);
+          plaintext = Buffer.concat([
+            decipher.update(ciphertext),
+            decipher.final(),
+          ]);
+          const parsed: unknown = JSON.parse(plaintext.toString("utf8"));
+          if (
+            !parsed ||
+            typeof parsed !== "object" ||
+            !("state" in parsed) ||
+            parsed.state !== state
+          ) {
+            throw new BffOAuthTransactionProtectionError();
+          }
+          return parsed;
+        } finally {
+          iv.fill(0);
+          ciphertext?.fill(0);
+          tag?.fill(0);
+          plaintext?.fill(0);
         }
-        return parsed;
       } catch {
         throw new BffOAuthTransactionProtectionError();
       }

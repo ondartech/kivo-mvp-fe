@@ -14,6 +14,10 @@ describe("BFF server runtime composition", () => {
         google: "https://app.getondar.com/api/auth/callback/google",
         microsoft: "https://app.getondar.com/api/auth/callback/microsoft",
       },
+      accountLinkCallbackUris: {
+        google: "https://app.getondar.com/api/bff/account-link/google/callback",
+        microsoft: "https://app.getondar.com/api/bff/account-link/microsoft/callback",
+      },
       lookupKey: new Uint8Array(32).fill(3),
       csrfKey: new Uint8Array(32).fill(4),
       allowedOrigins: ["https://app.getondar.com"],
@@ -37,7 +41,12 @@ describe("BFF server runtime composition", () => {
     expect(typeof runtime.sessions.dispatch).toBe("function");
     expect(typeof runtime.oauth.start).toBe("function");
     expect(typeof runtime.oauth.callback).toBe("function");
+    expect(typeof runtime.accountLink.start).toBe("function");
+    expect(typeof runtime.accountLink.callback).toBe("function");
+    expect(typeof runtime.accountLink.completeGoogle).toBe("function");
     expect(typeof runtime.proxy.csrf).toBe("function");
+    expect(typeof runtime.auth.refresh).toBe("function");
+    expect(typeof runtime.auth.logout).toBe("function");
     expect(typeof runtime.proxy.handle).toBe("function");
   });
 
@@ -47,6 +56,10 @@ describe("BFF server runtime composition", () => {
       callbackUris: {
         google: "https://app.getondar.com/api/auth/callback/google",
         microsoft: "https://app.getondar.com/api/auth/callback/microsoft",
+      },
+      accountLinkCallbackUris: {
+        google: "https://app.getondar.com/api/bff/account-link/google/callback",
+        microsoft: "https://app.getondar.com/api/bff/account-link/microsoft/callback",
       },
       lookupKey: new Uint8Array(16),
       workloadTokenProvider: {
@@ -69,6 +82,10 @@ describe("BFF server runtime composition", () => {
       callbackUris: {
         google: "https://app.getondar.com/api/auth/callback/google",
         microsoft: "https://app.getondar.com/api/auth/callback/microsoft",
+      },
+      accountLinkCallbackUris: {
+        google: "https://app.getondar.com/api/bff/account-link/google/callback",
+        microsoft: "https://app.getondar.com/api/bff/account-link/microsoft/callback",
       },
       lookupKey: shared,
       csrfKey: new Uint8Array(shared),

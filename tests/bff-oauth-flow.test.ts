@@ -11,7 +11,7 @@ import {
 
 const STATE = "S".repeat(43);
 const VERIFIER = "v".repeat(64);
-const CALLBACK = "https://app.getondar.com/api/auth/callback/google";
+const CALLBACK = "https://app.getondar.com/api/bff/oauth/google/callback";
 const NOW = 1_797_000_000_000;
 
 function makeHarness() {
@@ -49,7 +49,7 @@ function makeHarness() {
     memberships: [{ organization_id: "org-1", role: "OWNER", status: "ACTIVE" }],
   };
   const dependencies: BffOAuthDependencies = {
-    callbackUris: { google: CALLBACK, microsoft: "https://app.getondar.com/api/auth/callback/microsoft" },
+    callbackUris: { google: CALLBACK, microsoft: "https://app.getondar.com/api/bff/oauth/microsoft/callback" },
     now: () => NOW,
     transactionProtector: {
       seal: vi.fn(async (value) => Buffer.from(JSON.stringify(value)).toString("base64url")),
@@ -57,7 +57,7 @@ function makeHarness() {
     },
     core: {
       start: vi.fn(async () => ({
-        authorization_url: `https://accounts.google.com/o/oauth2/v2/auth?response_type=code&client_id=client&scope=openid%20email%20profile&redirect_uri=https%3A%2F%2Fapp.getondar.com%2Fapi%2Fauth%2Fcallback%2Fgoogle&nonce=${"n".repeat(43)}&state=${STATE}&code_challenge=${createHash("sha256").update(VERIFIER).digest("base64url")}&code_challenge_method=S256`,
+        authorization_url: `https://accounts.google.com/o/oauth2/v2/auth?response_type=code&client_id=client&scope=openid%20email%20profile&redirect_uri=https%3A%2F%2Fapp.getondar.com%2Fapi%2Fauth%2Fcallback%2Fgoogle&state=${STATE}&code_challenge=${createHash("sha256").update(VERIFIER).digest("base64url")}&code_challenge_method=S256`,
         state: STATE,
         code_verifier: VERIFIER,
       })),
@@ -71,7 +71,7 @@ function makeHarness() {
       })),
     },
   };
-  return { dependencies, request, response, cookies, cookieWrites, headers, login, transaction };
+  return { dependencies, request, response, cookies, cookieWrites, headers, login };
 }
 
 describe("BFF server-side OAuth flow", () => {
@@ -115,6 +115,21 @@ describe("BFF server-side OAuth flow", () => {
       code_verifier: VERIFIER,
     });
 
+    await expect(
+      startBffOAuth("google", h.request, h.response, h.dependencies),
+    ).rejects.toMatchObject({ name: "BffOAuthFlowError" });
+    expect(h.response.cookies.set).not.toHaveBeenCalled();
+  });
+
+
+  it("rejects an unexpected Google nonce parameter", async () => {
+    const h = makeHarness();
+    const original = vi.mocked(h.dependencies.core.start);
+    original.mockResolvedValue({
+      authorization_url: `https://accounts.google.com/o/oauth2/v2/auth?response_type=code&client_id=client&scope=openid%20email%20profile&redirect_uri=${encodeURIComponent(CALLBACK)}&nonce=${"n".repeat(43)}&state=${STATE}&code_challenge=${createHash("sha256").update(VERIFIER).digest("base64url")}&code_challenge_method=S256`,
+      state: STATE,
+      code_verifier: VERIFIER,
+    });
     await expect(
       startBffOAuth("google", h.request, h.response, h.dependencies),
     ).rejects.toMatchObject({ name: "BffOAuthFlowError" });
@@ -204,6 +219,35 @@ describe("BFF server-side OAuth flow", () => {
 
     expect(outcome).toEqual({ status: "failed", errorCode: "OAUTH_FAILED" });
     expect(h.dependencies.core.exchange).not.toHaveBeenCalled();
+  });
+
+
+  it("rejects an account-link transaction on the generic login callback", async () => {
+    const h = makeHarness();
+    await startBffOAuth("google", h.request, h.response, h.dependencies);
+    vi.mocked(h.dependencies.transactionProtector.open).mockResolvedValue({
+      version: 1,
+      provider: "google",
+      state: STATE,
+      codeVerifier: VERIFIER,
+      redirectUri: CALLBACK,
+      issuedAt: Math.floor(NOW / 1000) - 1,
+      expiresAt: Math.floor(NOW / 1000) + 300,
+      purpose: "ACCOUNT_LINK",
+      bffSessionId: "existing-bff-session",
+      credentialVersion: 2,
+    });
+
+    const outcome = await completeBffOAuth(
+      { provider: "google", code: "account-link-code", state: STATE },
+      h.request,
+      h.response,
+      h.dependencies,
+    );
+
+    expect(outcome).toEqual({ status: "failed", errorCode: "OAUTH_FAILED" });
+    expect(h.dependencies.core.exchange).not.toHaveBeenCalled();
+    expect(h.dependencies.sessions.createSession).not.toHaveBeenCalled();
   });
 
   it("rejects expired OAuth transactions without calling Core exchange", async () => {
@@ -357,6 +401,22 @@ describe("BFF server-side OAuth flow", () => {
     expect(h.dependencies.sessions.createSession).not.toHaveBeenCalled();
   });
 
+
+
+  it("rejects OAuth initiation with cross-site Fetch Metadata", async () => {
+    const h = makeHarness();
+    vi.mocked(h.request.headers.get).mockImplementation((name: string) =>
+      name.toLowerCase() === "origin"
+        ? "https://app.getondar.com"
+        : name.toLowerCase() === "sec-fetch-site"
+          ? "cross-site"
+          : null,
+    );
+    await expect(
+      startBffOAuth("google", h.request, h.response, h.dependencies),
+    ).rejects.toMatchObject({ name: "BffOAuthFlowError" });
+    expect(h.dependencies.core.start).not.toHaveBeenCalled();
+  });
 
   it("rejects cross-origin OAuth initiation before creating a provider transaction", async () => {
     const h = makeHarness();
