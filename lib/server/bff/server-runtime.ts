@@ -3,6 +3,7 @@ import {
   createBffCoreSessionClient,
   type BffWorkloadTokenProvider,
 } from "@/lib/server/bff/bff-core-session-client";
+import { createBffCoreProxy, type BffCoreProxy } from "@/lib/server/bff/core-proxy";
 import { createBffOAuthCoreClient } from "@/lib/server/bff/oauth-core-client";
 import { createBffOAuthRouteHandlers } from "@/lib/server/bff/oauth-route-handlers";
 import { createAesGcmOAuthTransactionProtector } from "@/lib/server/bff/oauth-transaction-protector";
@@ -11,10 +12,43 @@ import { createBffRuntime, type BffRuntime } from "@/lib/server/bff/runtime";
 
 type FetchLike = (input: URL, init: RequestInit) => Promise<Response>;
 
+function assertDistinctKeyMaterial(options: BffServerRuntimeOptions): void {
+  const materials: Uint8Array[] = [options.lookupKey, options.csrfKey];
+  for (const ring of [
+    options.credentialProtection?.keys,
+    options.oauthTransactionProtection?.keys,
+  ]) {
+    if (ring && typeof ring.values === "function") {
+      for (const key of ring.values()) {
+        if (key instanceof Uint8Array) materials.push(key);
+      }
+    }
+  }
+
+  const copies: Buffer[] = [];
+  try {
+    for (const material of materials) {
+      if (!(material instanceof Uint8Array) || material.byteLength < 32) {
+        throw new Error("BFF server runtime key material is invalid");
+      }
+      const copy = Buffer.from(material);
+      if (copies.some((existing) => existing.equals(copy))) {
+        copy.fill(0);
+        throw new Error("BFF server runtime key material must be independent");
+      }
+      copies.push(copy);
+    }
+  } finally {
+    for (const copy of copies) copy.fill(0);
+  }
+}
+
 export type BffServerRuntimeOptions = {
   coreBaseUrl: string;
   callbackUris: Record<BffOAuthProvider, string>;
   lookupKey: Uint8Array;
+  csrfKey: Uint8Array;
+  allowedOrigins: readonly string[];
   workloadTokenProvider: BffWorkloadTokenProvider;
   credentialProtection: {
     activeKeyId: string;
@@ -26,6 +60,7 @@ export type BffServerRuntimeOptions = {
   };
   fetch?: FetchLike;
   timeoutMs?: number;
+  maxProxyRequestBytes?: number;
   now?: () => Date;
 };
 
@@ -40,15 +75,21 @@ export type BffServerRuntimeOptions = {
 export function createBffServerRuntime(options: BffServerRuntimeOptions): {
   sessions: BffRuntime;
   oauth: ReturnType<typeof createBffOAuthRouteHandlers>;
+  proxy: BffCoreProxy;
 } {
   if (
     !options ||
     !(options.lookupKey instanceof Uint8Array) ||
     options.lookupKey.byteLength < 32 ||
+    !(options.csrfKey instanceof Uint8Array) ||
+    options.csrfKey.byteLength < 32 ||
+    !Array.isArray(options.allowedOrigins) ||
     !options.workloadTokenProvider
   ) {
     throw new Error("BFF server runtime dependencies are incomplete");
   }
+
+  assertDistinctKeyMaterial(options);
 
   const sessionStore = createBffCoreSessionClient({
     baseUrl: options.coreBaseUrl,
@@ -75,6 +116,17 @@ export function createBffServerRuntime(options: BffServerRuntimeOptions): {
   const transactionProtector = createAesGcmOAuthTransactionProtector(
     options.oauthTransactionProtection,
   );
+  const proxy = createBffCoreProxy({
+    coreBaseUrl: options.coreBaseUrl,
+    sessions,
+    allowedOrigins: options.allowedOrigins,
+    csrfKey: options.csrfKey,
+    fetch: options.fetch,
+    timeoutMs: options.timeoutMs,
+    maxRequestBytes: options.maxProxyRequestBytes,
+    now: options.now ? () => options.now!().getTime() : undefined,
+  });
+
   const oauth = createBffOAuthRouteHandlers({
     core: oauthCore,
     transactionProtector,
@@ -83,5 +135,5 @@ export function createBffServerRuntime(options: BffServerRuntimeOptions): {
     now: options.now ? () => options.now!().getTime() : undefined,
   });
 
-  return Object.freeze({ sessions, oauth });
+  return Object.freeze({ sessions, oauth, proxy });
 }

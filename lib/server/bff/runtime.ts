@@ -1,3 +1,4 @@
+import { readBffSessionCookie } from "@/lib/server/bff/session-cookie";
 import type { BffSessionRecord } from "@/lib/server/bff/session-contract";
 import {
   createBffSessionForResponse,
@@ -17,7 +18,7 @@ import {
   dispatchWithBffSession,
   type BffDispatchAdmissionReceipt,
 } from "@/lib/server/bff/dispatch-admission";
-import type { CreateBffSessionInput } from "@/lib/server/bff/session-service";
+import { touchBffSession, type CreateBffSessionInput } from "@/lib/server/bff/session-service";
 
 /**
  * Explicit per-runtime dependency bundle. Construct this at the server
@@ -41,6 +42,7 @@ export type BffRuntime = {
     response: BffRouteResponse,
   ): Promise<{ sessionId: string; absoluteExpiresAt: string }>;
   resolveSession(request: BffRouteRequest): Promise<BffSessionRecord | null>;
+  touchSession(request: BffRouteRequest): Promise<boolean>;
   revokeSession(
     request: BffRouteRequest,
     response: BffRouteResponse,
@@ -83,6 +85,8 @@ export function createBffRuntime(
       createBffSessionForResponse(input, dependencies, response),
     resolveSession: (request) =>
       resolveBffSessionFromRequest(request, dependencies),
+    touchSession: (request) =>
+      touchBffSession(readBffSessionCookie(request), dependencies),
     revokeSession: (request, response) =>
       revokeBffSessionFromRequest(request, response, dependencies),
     dispatch: (handle, dispatch) =>
