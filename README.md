@@ -89,6 +89,51 @@ membership.
 Unknown deeper Ondar hosts such as `foo.bar.getondar.com` return 404 rather than being
 guessed into a tenant context.
 
+
+## Browser BFF runtime configuration
+
+The browser-facing BFF routes are mounted under `/api/bff`. They are Node.js,
+force-dynamic routes and fail closed with a generic, non-cacheable 503 when the
+server-only composition cannot be created.
+
+Required runtime inputs:
+
+- `BFF_CORE_BASE_URL`: HTTPS Core API origin (localhost HTTP is permitted only for local development).
+- `BFF_GOOGLE_CALLBACK_URI` and `BFF_MICROSOFT_CALLBACK_URI`: exact HTTPS sign-in callback URLs registered with the identity providers and Core. The route paths are `/api/bff/oauth/google/callback` and `/api/bff/oauth/microsoft/callback`.
+- `BFF_GOOGLE_LINK_CALLBACK_URI` and `BFF_MICROSOFT_LINK_CALLBACK_URI`: separate exact HTTPS account-link callback URLs registered with the identity providers. The route paths are `/api/bff/account-link/google/callback` and `/api/bff/account-link/microsoft/callback`. The Microsoft value must also exactly match Core `MICROSOFT_REDIRECT_URI`; Google link initiation passes its value to Core as `redirect_uri`. These two variables are required to activate their respective account-link routes; when absent, that provider fails closed without disabling other BFF routes.
+- `BFF_ALLOWED_ORIGINS`: comma-separated exact browser origins, with no spaces or trailing slash (for example, `https://app.getondar.com`). Each origin is validated; wildcard origins are not accepted.
+- `BFF_SESSION_LOOKUP_KEY` and `BFF_CSRF_KEY`: independently generated, canonical base64url-encoded random 32-byte keys.
+- `BFF_CREDENTIAL_ENCRYPTION_ACTIVE_KEY_ID`, `BFF_CREDENTIAL_ENCRYPTION_KEY_<id>`, and optionally `BFF_CREDENTIAL_ENCRYPTION_PREVIOUS_KEY_ID` plus its corresponding key.
+- `BFF_OAUTH_TRANSACTION_ENCRYPTION_ACTIVE_KEY_ID`, `BFF_OAUTH_TRANSACTION_ENCRYPTION_KEY_<id>`, and optionally `BFF_OAUTH_TRANSACTION_ENCRYPTION_PREVIOUS_KEY_ID` plus its corresponding key.
+- `BFF_WORKLOAD_ISSUER`, `BFF_WORKLOAD_AUDIENCE`, `BFF_WORKLOAD_SUBJECT`, `BFF_WORKLOAD_SIGNING_ALGORITHM` (`RS256` or `PS256`), and `BFF_WORKLOAD_PRIVATE_KEY_PEM`.
+
+All AES and lookup/CSRF keys must be independent. Keep every value server-side;
+never use a `NEXT_PUBLIC_` prefix, commit secrets, or log key material. The
+workload private key must be RSA with a modulus of at least 2048 bits. Key
+rotation uses the active and optional previous key IDs for each protected key
+ring; the session lookup and CSRF keys are separate single keys.
+
+Mounted endpoints:
+
+- `GET /api/bff/csrf`
+- `GET|POST|PUT|PATCH|DELETE /api/bff/core/[...path]` (the proxy still enforces its generated-OpenAPI operation allowlist)
+- `POST /api/bff/auth/login` (password and optional one-time admission proof; returns metadata only). The BFF forwards only the backend-signed `__Host-ondar-auth-res` admission cookie to Core and reissues the renewed cookie as a host-only HttpOnly cookie on the app origin.
+- `POST /api/bff/auth/refresh`
+- `POST /api/bff/auth/logout`
+- `POST /api/bff/oauth/{google|microsoft}/start`
+- `GET /api/bff/oauth/{google|microsoft}/callback`
+- `POST /api/bff/account-link/{google|microsoft}/start`
+- `GET /api/bff/account-link/{google|microsoft}/callback`
+- `POST /api/bff/account-link/google/complete` (password re-authentication; OAuth code and PKCE verifier remain in the protected server transaction)
+- `/app/settings/security` (connected sign-in methods, Google password confirmation and provider disconnection controls)
+
+The authenticated app layout resolves the current principal through the server-only BFF `/auth/me` proxy and requires an active organization membership. The demo-only `org_demo` layout is removed; unauthenticated requests return to `/login`, and users without an active membership are sent to `/onboarding`.
+
+`BFF_ALLOWED_ORIGINS` is an exact-origin allowlist. Tenant vanity origins are
+not implicitly trusted; if browser BFF requests are served from tenant hosts,
+their origin policy must be explicitly designed and validated before those
+hosts are enabled. Google account linking completes only after the user re-enters their password on the authenticated application surface. The signed Google state is carried in the callback redirect fragment, then submitted in the bounded completion POST body rather than the settings-page request URL. The UI offers Google linking only when the account has a password method, because Core requires password re-authentication; password setup/reset UI is not included in this workstream. Microsoft account linking completes in the server callback. Both provider callbacks return to `/app/settings/security`; the application menu links to this security surface. Both flows retain and bind to the existing BFF session; neither callback creates a new login session. This source change does not provision keys, configure identity providers/Core redirect URIs or workload trust, or certify the runtime.
+
 ## Validation
 
 Before merging frontend changes:

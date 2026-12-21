@@ -15,8 +15,10 @@ import {
   BffCredentialProtectionUnavailableError,
   BffSessionCreationOutcomeAmbiguousError,
   BffSessionStoreUnavailableError,
+  claimBffSessionRefresh,
   createBffSession,
   readBffCredentialPayload,
+  releaseBffSessionRefresh,
   replaceBffCredentialPayload,
   resolveBffSession,
   revokeBffSession,
@@ -51,6 +53,12 @@ function makeProtector() {
 
 function makeStore() {
   let saved: BffSessionRecord | null = null;
+  let activeClaim: {
+    sessionId: string;
+    expectedVersion: number;
+    attemptId: string;
+    leaseExpiresAt: string;
+  } | null = null;
   const store: BffSessionStore = {
     create: vi.fn(async (input: CreateBffSession) => {
       const createdAt = NOW.toISOString();
@@ -79,10 +87,59 @@ function makeStore() {
         ? saved
         : null,
     ),
-    replaceCredentials: vi.fn(async (input: ReplaceBffCredentials) => {
-      if (!saved || saved.sessionId !== input.sessionId || saved.version !== input.expectedVersion || saved.revokedAt) {
+    claimRefresh: vi.fn(async (sessionId: string, expectedVersion: number, attemptId: string) => {
+      if (!saved || saved.sessionId !== sessionId || saved.version !== expectedVersion || saved.revokedAt) {
+        return { status: "STALE" as const, leaseExpiresAt: null };
+      }
+      if (activeClaim) {
+        if (Date.parse(activeClaim.leaseExpiresAt) <= NOW.getTime()) {
+          saved = {
+            ...saved,
+            revokedAt: NOW.toISOString(),
+            revocationReason: "refresh_outcome_ambiguous",
+          };
+          activeClaim = null;
+          return { status: "OUTCOME_UNKNOWN" as const, leaseExpiresAt: null };
+        }
+        if (activeClaim.attemptId === attemptId && activeClaim.expectedVersion === expectedVersion) {
+          return { status: "ACQUIRED" as const, leaseExpiresAt: activeClaim.leaseExpiresAt };
+        }
+        return { status: "IN_PROGRESS" as const, leaseExpiresAt: activeClaim.leaseExpiresAt };
+      }
+      activeClaim = {
+        sessionId,
+        expectedVersion,
+        attemptId,
+        leaseExpiresAt: new Date(NOW.getTime() + 30_000).toISOString(),
+      };
+      return { status: "ACQUIRED" as const, leaseExpiresAt: activeClaim.leaseExpiresAt };
+    }),
+    releaseRefresh: vi.fn(async (sessionId: string, expectedVersion: number, attemptId: string) => {
+      if (
+        !activeClaim ||
+        activeClaim.sessionId !== sessionId ||
+        activeClaim.expectedVersion !== expectedVersion ||
+        activeClaim.attemptId !== attemptId
+      ) {
         return false;
       }
+      activeClaim = null;
+      return true;
+    }),
+    replaceCredentials: vi.fn(async (input: ReplaceBffCredentials) => {
+      if (
+        !saved ||
+        saved.sessionId !== input.sessionId ||
+        saved.version !== input.expectedVersion ||
+        saved.revokedAt ||
+        !activeClaim ||
+        activeClaim.sessionId !== input.sessionId ||
+        activeClaim.expectedVersion !== input.expectedVersion ||
+        activeClaim.attemptId !== input.refreshAttemptId
+      ) {
+        return false;
+      }
+      activeClaim = null;
       saved = {
         ...saved,
         credentialEnvelope: input.credentialEnvelope,
@@ -101,7 +158,6 @@ function makeStore() {
       if (!saved || saved.sessionId !== sessionId || saved.version !== expectedVersion || saved.revokedAt) {
         return false;
       }
-      // Activity renewal must not invalidate a concurrent credential-generation CAS.
       saved = {
         ...saved,
         lastActivityAt: NOW.toISOString(),
@@ -117,6 +173,7 @@ function makeStore() {
     revoke: vi.fn(async (sessionId: string, reason: string) => {
       if (!saved || saved.sessionId !== sessionId) return false;
       if (saved.revokedAt) return true;
+      activeClaim = null;
       saved = {
         ...saved,
         version: saved.version + 1,
@@ -127,6 +184,29 @@ function makeStore() {
     }),
   };
   return { store, getSaved: () => saved };
+}
+
+async function acquireRefresh(
+  handle: string,
+  deps: BffSessionDependencies,
+  expectedVersion = 1,
+): Promise<string> {
+  const attemptId = "11111111-1111-4111-8111-111111111111";
+  const claim = await claimBffSessionRefresh(handle, expectedVersion, attemptId, deps);
+  if (!claim || claim.status !== "ACQUIRED") {
+    throw new Error("Test setup could not acquire the refresh lease");
+  }
+  return attemptId;
+}
+
+async function replaceAfterClaim(
+  handle: string,
+  payload: Uint8Array,
+  deps: BffSessionDependencies,
+  expectedVersion = 1,
+): Promise<boolean> {
+  const attemptId = await acquireRefresh(handle, deps, expectedVersion);
+  return replaceBffCredentialPayload(handle, attemptId, payload, deps);
 }
 
 function dependencies(
@@ -428,7 +508,7 @@ describe("BFF session lifecycle service", () => {
     const created = await createBffSession({ credentialPayload: PAYLOAD }, deps);
 
     await expect(
-      replaceBffCredentialPayload(created.handle, Buffer.from('{"access_token":"next"}'), deps),
+      replaceAfterClaim(created.handle, Buffer.from('{"access_token":"next"}'), deps),
     ).resolves.toBe(true);
     expect(store.replaceCredentials).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -451,7 +531,7 @@ describe("BFF session lifecycle service", () => {
     } satisfies BffSessionStore;
 
     await expect(
-      replaceBffCredentialPayload(created.handle, PAYLOAD, dependencies(staleStore, protector)),
+      replaceAfterClaim(created.handle, PAYLOAD, dependencies(staleStore, protector)),
     ).resolves.toBe(false);
   });
 
@@ -465,7 +545,7 @@ describe("BFF session lifecycle service", () => {
     expect(getSaved()?.version).toBe(1);
 
     await expect(
-      replaceBffCredentialPayload(
+      replaceAfterClaim(
         created.handle,
         Buffer.from('{"access_token":"rotated","refresh_token":"rotated"}'),
         deps,
@@ -508,15 +588,50 @@ describe("BFF session lifecycle service", () => {
     await expect(resolveBffSession(created.handle, deps)).resolves.toBeNull();
   });
 
+  it("serializes competing refresh attempts and releases only the matching lease", async () => {
+    const { store } = makeStore();
+    const { protector } = makeProtector();
+    const deps = dependencies(store, protector);
+    const created = await createBffSession({ credentialPayload: PAYLOAD }, deps);
+    const firstAttempt = await acquireRefresh(created.handle, deps);
+    const competing = await claimBffSessionRefresh(
+      created.handle,
+      1,
+      "22222222-2222-4222-8222-222222222222",
+      deps,
+    );
+
+    expect(competing?.status).toBe("IN_PROGRESS");
+    await expect(
+      releaseBffSessionRefresh(created.handle, 1, "33333333-3333-4333-8333-333333333333", deps),
+    ).resolves.toBe(false);
+    await expect(
+      releaseBffSessionRefresh(created.handle, 1, firstAttempt, deps),
+    ).resolves.toBe(true);
+
+    const secondAttempt = await acquireRefresh(
+      created.handle,
+      deps,
+      1,
+    );
+    expect(secondAttempt).toBe(firstAttempt);
+    expect(store.releaseRefresh).toHaveBeenCalledWith(
+      created.sessionId,
+      1,
+      firstAttempt,
+    );
+  });
+
   it("serializes concurrent credential CAS attempts so only one writer wins", async () => {
     const { store, getSaved } = makeStore();
     const { protector } = makeProtector();
     const deps = dependencies(store, protector);
     const created = await createBffSession({ credentialPayload: PAYLOAD }, deps);
+    const attemptId = await acquireRefresh(created.handle, deps);
 
     const outcomes = await Promise.all([
-      replaceBffCredentialPayload(created.handle, Buffer.from('{"generation":2}'), deps),
-      replaceBffCredentialPayload(created.handle, Buffer.from('{"generation":3}'), deps),
+      replaceBffCredentialPayload(created.handle, attemptId, Buffer.from('{"generation":2}'), deps),
+      replaceBffCredentialPayload(created.handle, attemptId, Buffer.from('{"generation":3}'), deps),
     ]);
 
     expect(outcomes.filter(Boolean)).toHaveLength(1);
@@ -539,7 +654,7 @@ describe("BFF session lifecycle service", () => {
     };
 
     await expect(
-      replaceBffCredentialPayload(
+      replaceAfterClaim(
         created.handle,
         Buffer.from('{"refresh_token":"already-rotated"}'),
         { ...deps, protector: failingProtector },
@@ -570,7 +685,7 @@ describe("BFF session lifecycle service", () => {
     } satisfies BffSessionStore;
 
     await expect(
-      replaceBffCredentialPayload(
+      replaceAfterClaim(
         created.handle,
         Buffer.from('{"refresh_token":"rotated"}'),
         dependencies(ambiguousStore, protector),
@@ -606,7 +721,7 @@ describe("BFF session lifecycle service", () => {
 
     let captured: unknown;
     try {
-      await replaceBffCredentialPayload(
+      await replaceAfterClaim(
         created.handle,
         Buffer.from('{"refresh_token":"rotated"}'),
         dependencies(failingStore, protector),
@@ -642,7 +757,7 @@ describe("BFF session lifecycle service", () => {
     } satisfies BffSessionStore;
 
     await expect(
-      replaceBffCredentialPayload(
+      replaceAfterClaim(
         created.handle,
         Buffer.from('{"refresh_token":"rotated"}'),
         dependencies(failingStore, protector),
@@ -665,7 +780,7 @@ describe("BFF session lifecycle service", () => {
     } satisfies BffSessionStore;
 
     await expect(
-      replaceBffCredentialPayload(
+      replaceAfterClaim(
         created.handle,
         Buffer.from('{"refresh_token":"rotated"}'),
         dependencies(staleStore, protector),

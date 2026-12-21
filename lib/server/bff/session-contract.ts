@@ -61,8 +61,20 @@ export type CreateBffSession = {
 export type ReplaceBffCredentials = {
   sessionId: string;
   expectedVersion: number;
+  refreshAttemptId: string;
   credentialEnvelope: BffCredentialEnvelope;
   idleTtlSeconds: number;
+};
+
+export type BffRefreshClaimStatus =
+  | "ACQUIRED"
+  | "IN_PROGRESS"
+  | "STALE"
+  | "OUTCOME_UNKNOWN";
+
+export type BffRefreshClaimResult = {
+  status: BffRefreshClaimStatus;
+  leaseExpiresAt: string | null;
 };
 
 export interface BffSessionStore {
@@ -90,6 +102,27 @@ export interface BffSessionStore {
    * means the credential generation changed or the session is inactive.
    */
   replaceCredentials(input: ReplaceBffCredentials): Promise<boolean>;
+
+  /**
+   * Acquire one durable per-session refresh lease for the observed credential
+   * generation. The same attempt ID is idempotent; a competing live attempt
+   * returns IN_PROGRESS. An expired lease must revoke the session as ambiguous.
+   */
+  claimRefresh(
+    sessionId: string,
+    expectedVersion: number,
+    attemptId: string,
+  ): Promise<BffRefreshClaimResult>;
+
+  /**
+   * Release only the matching unexpired lease when Core confirms that token
+   * rotation was not dispatched. Expired leases revoke the session.
+   */
+  releaseRefresh(
+    sessionId: string,
+    expectedVersion: number,
+    attemptId: string,
+  ): Promise<boolean>;
 
   /**
    * Atomic activity renewal using DB time; require active/unexpired state and
