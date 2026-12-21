@@ -1,0 +1,102 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  BffOAuthTransactionProtectionError,
+  createAesGcmOAuthTransactionProtector,
+} from "@/lib/server/bff/oauth-transaction-protector";
+import type { BffOAuthTransaction } from "@/lib/server/bff/oauth-flow";
+
+const KEY_ID = "oauth-2026-01";
+const KEY = new Uint8Array(32).fill(7);
+const OLD_KEY_ID = "oauth-2025-12";
+const OLD_KEY = new Uint8Array(32).fill(9);
+
+const transaction: BffOAuthTransaction = {
+  version: 1,
+  provider: "google",
+  state: "s".repeat(43),
+  codeVerifier: "v".repeat(64),
+  redirectUri: "https://app.getondar.com/api/auth/callback/google",
+  issuedAt: 1_800_000_000,
+  expiresAt: 1_800_000_600,
+};
+
+describe("AES-256-GCM BFF OAuth transaction protector", () => {
+  it("round-trips a transaction in a cookie-safe authenticated envelope", async () => {
+    const protector = createAesGcmOAuthTransactionProtector({
+      activeKeyId: KEY_ID,
+      keys: new Map([[KEY_ID, KEY]]),
+    });
+
+    const sealed = await protector.seal(transaction);
+
+    expect(sealed).toMatch(/^v1\.oauth-2026-01\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/);
+    expect(sealed.length).toBeLessThanOrEqual(3000);
+    expect(await protector.open(sealed)).toEqual(transaction);
+  });
+
+  it("uses a fresh nonce for every encryption", async () => {
+    const protector = createAesGcmOAuthTransactionProtector({
+      activeKeyId: KEY_ID,
+      keys: new Map([[KEY_ID, KEY]]),
+    });
+
+    const first = await protector.seal(transaction);
+    const second = await protector.seal(transaction);
+
+    expect(first).not.toBe(second);
+    expect(await protector.open(first)).toEqual(transaction);
+    expect(await protector.open(second)).toEqual(transaction);
+  });
+
+  it("authenticates ciphertext, tag and state binding", async () => {
+    const protector = createAesGcmOAuthTransactionProtector({
+      activeKeyId: KEY_ID,
+      keys: new Map([[KEY_ID, KEY]]),
+    });
+    const sealed = await protector.seal(transaction);
+    const parts = sealed.split(".");
+    parts[4] = parts[4].slice(0, -1) + (parts[4].endsWith("A") ? "B" : "A");
+
+    await expect(protector.open(parts.join("."))).rejects.toBeInstanceOf(
+      BffOAuthTransactionProtectionError,
+    );
+    await expect(protector.open(sealed.replace(transaction.state, "x".repeat(43)))).rejects.toBeInstanceOf(
+      BffOAuthTransactionProtectionError,
+    );
+  });
+
+  it("supports an explicit previous-key allowlist during rotation", async () => {
+    const oldProtector = createAesGcmOAuthTransactionProtector({
+      activeKeyId: OLD_KEY_ID,
+      keys: new Map([[OLD_KEY_ID, OLD_KEY]]),
+    });
+    const sealedWithOldKey = await oldProtector.seal(transaction);
+    const rotated = createAesGcmOAuthTransactionProtector({
+      activeKeyId: KEY_ID,
+      keys: new Map([
+        [KEY_ID, KEY],
+        [OLD_KEY_ID, OLD_KEY],
+      ]),
+    });
+
+    expect(await rotated.open(sealedWithOldKey)).toEqual(transaction);
+    expect((await rotated.seal(transaction)).startsWith(`v1.${KEY_ID}.`)).toBe(true);
+  });
+
+  it("rejects unknown key IDs and malformed key configuration", async () => {
+    const protector = createAesGcmOAuthTransactionProtector({
+      activeKeyId: KEY_ID,
+      keys: new Map([[KEY_ID, KEY]]),
+    });
+    const sealed = await protector.seal(transaction);
+
+    await expect(protector.open(sealed.replace(KEY_ID, "unknown-key"))).rejects.toBeInstanceOf(
+      BffOAuthTransactionProtectionError,
+    );
+    expect(() => createAesGcmOAuthTransactionProtector({
+      activeKeyId: KEY_ID,
+      keys: new Map([[KEY_ID, new Uint8Array(16)]]),
+    })).toThrow(BffOAuthTransactionProtectionError);
+  });
+});
