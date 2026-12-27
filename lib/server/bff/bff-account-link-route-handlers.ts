@@ -189,8 +189,8 @@ export function createBffAccountLinkRouteHandlers(options: {
       if (active.credentials.accessTokenExpiresAt <= now()) return jsonError(401, "AUTHENTICATION_EXPIRED");
       const redirectUri = callbackUrl(options.callbackUris[providerValue]).toString();
       const started = providerValue === "google"
-        ? await options.core.startGoogleLink(redirectUri)
-        : await options.core.startMicrosoftLink(active.credentials.accessToken);
+        ? await options.core.startGoogleLink(active.credentials.accessToken, redirectUri)
+        : await options.core.startMicrosoftLink(active.credentials.accessToken, redirectUri);
       if (!stateValid(started.state) || !verifierValid(started.code_verifier)) return jsonError(502, "OAUTH_START_FAILED");
       const authorization = new URL(started.authorization_url);
       const expectedHost = providerValue === "google" ? "accounts.google.com" : "login.microsoftonline.com";

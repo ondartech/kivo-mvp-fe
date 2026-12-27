@@ -7,7 +7,7 @@ export type BffAccountLinkStart = {
 };
 
 export type BffAccountLinkCoreClient = {
-  startGoogleLink(redirectUri: string): Promise<BffAccountLinkStart>;
+  startGoogleLink(accessToken: string, redirectUri: string): Promise<BffAccountLinkStart>;
   completeGoogleLink(input: {
     accessToken: string;
     password: string;
@@ -16,7 +16,7 @@ export type BffAccountLinkCoreClient = {
     codeVerifier: string;
     redirectUri: string;
   }): Promise<{ message: string }>;
-  startMicrosoftLink(accessToken: string): Promise<BffAccountLinkStart>;
+  startMicrosoftLink(accessToken: string, redirectUri: string): Promise<BffAccountLinkStart>;
   completeMicrosoftLink(input: {
     accessToken: string;
     code: string;
@@ -180,10 +180,13 @@ export function createBffAccountLinkCoreClient(options: Options): BffAccountLink
   }
 
   return Object.freeze({
-    async startGoogleLink(redirectUri) {
-      if (!bounded(redirectUri, 1, 2048)) throw new BffAccountLinkCoreClientError();
+    async startGoogleLink(accessToken, redirectUri) {
+      if (!bounded(accessToken, 1, 16_384) || !bounded(redirectUri, 1, 2048)) {
+        throw new BffAccountLinkCoreClientError();
+      }
       return parseStart(await request(
-        `/api/v1/auth/google/start?redirect_uri=${encodeURIComponent(redirectUri)}`, "GET",
+        `/api/v1/auth/google/link/start?redirect_uri=${encodeURIComponent(redirectUri)}`,
+        "GET", accessToken,
       ));
     },
     async completeGoogleLink(input) {
@@ -195,8 +198,14 @@ export function createBffAccountLinkCoreClient(options: Options): BffAccountLink
         code_verifier: input.codeVerifier, redirect_uri: input.redirectUri,
       }));
     },
-    async startMicrosoftLink(accessToken) {
-      return parseStart(await request("/api/v1/auth/microsoft/link/start", "GET", accessToken));
+    async startMicrosoftLink(accessToken, redirectUri) {
+      if (!bounded(accessToken, 1, 16_384) || !bounded(redirectUri, 1, 2048)) {
+        throw new BffAccountLinkCoreClientError();
+      }
+      return parseStart(await request(
+        `/api/v1/auth/microsoft/link/start?redirect_uri=${encodeURIComponent(redirectUri)}`,
+        "GET", accessToken,
+      ));
     },
     async completeMicrosoftLink(input) {
       if (!bounded(input.code, 1, 4096) || !bounded(input.state, 32, 512) ||

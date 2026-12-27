@@ -64,7 +64,7 @@ function handlers(overrides: {
 } = {}) {
   const sessions = sessionRuntime();
   const core = {
-    startGoogleLink: vi.fn(async (redirectUri: string) => {
+    startGoogleLink: vi.fn(async (_accessToken: string, redirectUri: string) => {
       const challenge = createHash("sha256").update(VERIFIER).digest("base64url");
       const url = new URL("https://accounts.google.com/o/oauth2/v2/auth");
       url.searchParams.set("client_id", "google-client-id");
@@ -76,13 +76,13 @@ function handlers(overrides: {
       url.searchParams.set("scope", "openid email profile");
       return { authorization_url: url.toString(), state: STATE, code_verifier: VERIFIER };
     }),
-    startMicrosoftLink: vi.fn(async () => {
+    startMicrosoftLink: vi.fn(async (_accessToken: string, redirectUri: string) => {
       const challenge = createHash("sha256").update(VERIFIER).digest("base64url");
       const url = new URL("https://login.microsoftonline.com/common/oauth2/v2.0/authorize");
       url.searchParams.set("client_id", "microsoft-client-id");
       url.searchParams.set("response_type", "code");
       url.searchParams.set("response_mode", "query");
-      url.searchParams.set("redirect_uri", REDIRECTS.microsoft);
+      url.searchParams.set("redirect_uri", redirectUri);
       url.searchParams.set("scope", "openid profile email");
       url.searchParams.set("state", STATE);
       url.searchParams.set("nonce", "n".repeat(40));
@@ -167,7 +167,7 @@ describe("BFF account-link route handlers", () => {
       headers: csrfHeaders(),
     }), "google");
     expect(response.status).toBe(200);
-    expect(core.startGoogleLink).toHaveBeenCalledWith(REDIRECTS.google);
+    expect(core.startGoogleLink).toHaveBeenCalledWith(ACCESS_TOKEN, REDIRECTS.google);
     expect(protector.seal).toHaveBeenCalledWith(expect.objectContaining({
       purpose: "ACCOUNT_LINK",
       bffSessionId: SESSION_ID,
@@ -186,7 +186,7 @@ describe("BFF account-link route handlers", () => {
       headers: csrfHeaders(),
     }), "microsoft");
     expect(response.status).toBe(200);
-    expect(core.startMicrosoftLink).toHaveBeenCalledWith(ACCESS_TOKEN);
+    expect(core.startMicrosoftLink).toHaveBeenCalledWith(ACCESS_TOKEN, REDIRECTS.microsoft);
     expect(protector.seal).toHaveBeenCalledWith(expect.objectContaining({
       provider: "microsoft",
       purpose: "ACCOUNT_LINK",

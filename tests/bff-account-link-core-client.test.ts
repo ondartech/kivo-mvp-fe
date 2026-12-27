@@ -7,6 +7,7 @@ import {
 
 const BASE_URL = "https://api.getondar.com";
 const REDIRECT = "https://app.getondar.com/api/bff/account-link/google/callback";
+const MICROSOFT_REDIRECT = "https://app.getondar.com/api/bff/account-link/microsoft/callback";
 const STATE = "raw_state_value_12345678901234567890.0123456789abcdef";
 const VERIFIER = "v".repeat(64);
 
@@ -45,14 +46,14 @@ describe("BFF account-link Core client", () => {
     const mock = mockFetch(response(startPayload));
     const client = createBffAccountLinkCoreClient({ baseUrl: BASE_URL, fetch: mock.fetch });
 
-    await expect(client.startGoogleLink(REDIRECT)).resolves.toEqual(startPayload);
+    await expect(client.startGoogleLink("current-core-access-token", REDIRECT)).resolves.toEqual(startPayload);
     expect(mock.calls[0].url.toString()).toBe(
-      `${BASE_URL}/api/v1/auth/google/start?redirect_uri=${encodeURIComponent(REDIRECT)}`,
+      `${BASE_URL}/api/v1/auth/google/link/start?redirect_uri=${encodeURIComponent(REDIRECT)}`,
     );
     expect(mock.calls[0].init.method).toBe("GET");
     expect(mock.calls[0].init.credentials).toBe("omit");
     expect(mock.calls[0].init.redirect).toBe("error");
-    expect(new Headers(mock.calls[0].init.headers).get("Authorization")).toBeNull();
+    expect(new Headers(mock.calls[0].init.headers).get("Authorization")).toBe("Bearer current-core-access-token");
   });
 
   it("starts Microsoft linking with the current Core bearer session", async () => {
@@ -63,9 +64,9 @@ describe("BFF account-link Core client", () => {
     const mock = mockFetch(response(payload));
     const client = createBffAccountLinkCoreClient({ baseUrl: BASE_URL, fetch: mock.fetch });
 
-    await client.startMicrosoftLink("current-core-access-token");
+    await client.startMicrosoftLink("current-core-access-token", MICROSOFT_REDIRECT);
 
-    expect(mock.calls[0].url.toString()).toBe(`${BASE_URL}/api/v1/auth/microsoft/link/start`);
+    expect(mock.calls[0].url.toString()).toBe(`${BASE_URL}/api/v1/auth/microsoft/link/start?redirect_uri=${encodeURIComponent(MICROSOFT_REDIRECT)}`);
     expect(new Headers(mock.calls[0].init.headers).get("Authorization")).toBe(
       "Bearer current-core-access-token",
     );
