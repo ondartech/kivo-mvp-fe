@@ -104,7 +104,7 @@ describe("BFF account-link Core client", () => {
     }, 401));
     const client = createBffAccountLinkCoreClient({ baseUrl: BASE_URL, fetch: mock.fetch });
 
-    await expect(client.startMicrosoftLink("current-core-access-token")).rejects.toMatchObject({
+    await expect(client.startMicrosoftLink("current-core-access-token", MICROSOFT_REDIRECT)).rejects.toMatchObject({
       name: "BffAccountLinkCoreClientError",
       status: 401,
       code: "FRESH_AUTH_REQUIRED",
@@ -120,7 +120,7 @@ describe("BFF account-link Core client", () => {
     });
     const mock = mockFetch(malformed);
     const client = createBffAccountLinkCoreClient({ baseUrl: BASE_URL, fetch: mock.fetch });
-    await expect(client.startGoogleLink(REDIRECT)).rejects.toBeInstanceOf(BffAccountLinkCoreClientError);
+    await expect(client.startGoogleLink("current-core-access-token", REDIRECT)).rejects.toBeInstanceOf(BffAccountLinkCoreClientError);
     expect(mock.fetch).toHaveBeenCalledTimes(1);
 
     const nonJson = new Response(JSON.stringify(startPayload), {
@@ -136,7 +136,7 @@ describe("BFF account-link Core client", () => {
     const mock = mockFetch(new Response("unavailable", { status: 503 }));
     const client = createBffAccountLinkCoreClient({ baseUrl: BASE_URL, fetch: mock.fetch });
 
-    await expect(client.startMicrosoftLink("current-core-access-token"))
+    await expect(client.startMicrosoftLink("current-core-access-token", MICROSOFT_REDIRECT))
       .rejects.toBeInstanceOf(BffAccountLinkCoreClientError);
     expect(mock.fetch).toHaveBeenCalledTimes(1);
   });
