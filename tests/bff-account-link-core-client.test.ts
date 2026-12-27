@@ -129,7 +129,7 @@ describe("BFF account-link Core client", () => {
     });
     const second = mockFetch(nonJson);
     const secondClient = createBffAccountLinkCoreClient({ baseUrl: BASE_URL, fetch: second.fetch });
-    await expect(secondClient.startGoogleLink(REDIRECT)).rejects.toBeInstanceOf(BffAccountLinkCoreClientError);
+    await expect(secondClient.startGoogleLink("current-core-access-token", REDIRECT)).rejects.toBeInstanceOf(BffAccountLinkCoreClientError);
   });
 
   it("does not retry ambiguous Core operations", async () => {
