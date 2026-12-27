@@ -70,6 +70,7 @@ function handlers(overrides: {
       url.searchParams.set("client_id", "google-client-id");
       url.searchParams.set("state", STATE);
       url.searchParams.set("redirect_uri", redirectUri);
+      url.searchParams.set("nonce", "n".repeat(40));
       url.searchParams.set("code_challenge", challenge);
       url.searchParams.set("code_challenge_method", "S256");
       url.searchParams.set("response_type", "code");
