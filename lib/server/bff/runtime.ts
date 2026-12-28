@@ -1,4 +1,9 @@
-import type { BffSessionRecord } from "@/lib/server/bff/session-contract";
+import { readBffSessionCookie } from "@/lib/server/bff/session-cookie";
+import type {
+  BffRefreshClaimResult,
+  BffSessionRecord,
+  BffSessionStore,
+} from "@/lib/server/bff/session-contract";
 import {
   createBffSessionForResponse,
   resolveBffSessionFromRequest,
@@ -12,12 +17,18 @@ import type {
   BffDispatchAdmissionDependencies,
   BffDispatchAdmissionStore,
 } from "@/lib/server/bff/dispatch-admission";
-import type { BffSessionStore } from "@/lib/server/bff/session-contract";
 import {
   dispatchWithBffSession,
   type BffDispatchAdmissionReceipt,
 } from "@/lib/server/bff/dispatch-admission";
-import type { CreateBffSessionInput } from "@/lib/server/bff/session-service";
+import {
+  claimBffSessionRefresh,
+  readBffCredentialPayload,
+  releaseBffSessionRefresh,
+  replaceBffCredentialPayload,
+  touchBffSession,
+  type CreateBffSessionInput,
+} from "@/lib/server/bff/session-service";
 
 /**
  * Explicit per-runtime dependency bundle. Construct this at the server
@@ -41,9 +52,27 @@ export type BffRuntime = {
     response: BffRouteResponse,
   ): Promise<{ sessionId: string; absoluteExpiresAt: string }>;
   resolveSession(request: BffRouteRequest): Promise<BffSessionRecord | null>;
+  touchSession(request: BffRouteRequest): Promise<boolean>;
+  readCredentials(request: BffRouteRequest): Promise<Uint8Array | null>;
+  claimRefresh(
+    request: BffRouteRequest,
+    expectedVersion: number,
+    attemptId: string,
+  ): Promise<BffRefreshClaimResult | null>;
+  releaseRefresh(
+    request: BffRouteRequest,
+    expectedVersion: number,
+    attemptId: string,
+  ): Promise<boolean>;
+  replaceCredentials(
+    request: BffRouteRequest,
+    attemptId: string,
+    credentialPayload: Uint8Array,
+  ): Promise<boolean>;
   revokeSession(
     request: BffRouteRequest,
     response: BffRouteResponse,
+    reason?: BffSessionRevocationReason,
   ): Promise<boolean>;
   dispatch<T>(
     handle: string | null | undefined,
@@ -68,7 +97,9 @@ export function createBffRuntime(
     !dependencies.protector ||
     !(dependencies.lookupKey instanceof Uint8Array) ||
     dependencies.lookupKey.byteLength < 32 ||
-    typeof dependencies.store.admitDispatch !== "function"
+    typeof dependencies.store.admitDispatch !== "function" ||
+    typeof dependencies.store.claimRefresh !== "function" ||
+    typeof dependencies.store.releaseRefresh !== "function"
   ) {
     throw new Error("BFF runtime dependencies are incomplete");
   }
@@ -83,8 +114,33 @@ export function createBffRuntime(
       createBffSessionForResponse(input, dependencies, response),
     resolveSession: (request) =>
       resolveBffSessionFromRequest(request, dependencies),
-    revokeSession: (request, response) =>
-      revokeBffSessionFromRequest(request, response, dependencies),
+    touchSession: (request) =>
+      touchBffSession(readBffSessionCookie(request), dependencies),
+    readCredentials: (request) =>
+      readBffCredentialPayload(readBffSessionCookie(request), dependencies),
+    claimRefresh: (request, expectedVersion, attemptId) =>
+      claimBffSessionRefresh(
+        readBffSessionCookie(request),
+        expectedVersion,
+        attemptId,
+        dependencies,
+      ),
+    releaseRefresh: (request, expectedVersion, attemptId) =>
+      releaseBffSessionRefresh(
+        readBffSessionCookie(request),
+        expectedVersion,
+        attemptId,
+        dependencies,
+      ),
+    replaceCredentials: (request, attemptId, credentialPayload) =>
+      replaceBffCredentialPayload(
+        readBffSessionCookie(request),
+        attemptId,
+        credentialPayload,
+        dependencies,
+      ),
+    revokeSession: (request, response, reason) =>
+      revokeBffSessionFromRequest(request, response, dependencies, reason),
     dispatch: (handle, dispatch) =>
       dispatchWithBffSession(handle, dispatchDependencies, dispatch),
   };

@@ -9,18 +9,43 @@ import { Card, CardContent } from "@/components/ui/card";
 import { GoogleButton } from "@/components/auth/GoogleButton";
 import { MicrosoftButton } from "@/components/auth/MicrosoftButton";
 import {
-  beginOAuth, startLoginChallenge, completeLoginChallenge,
+  beginOAuth, startLoginChallenge, completeLoginChallenge, loginWithPassword,
   type LoginChallengeStart, type OAuthProvider,
 } from "@/features/auth/api";
 import { LoginChallenge } from "@/features/auth/login-challenge";
-import { fetchWithAuth } from "@/lib/api-client";
 import { env } from "@/lib/env";
 import { writeExperienceScope } from "@/lib/experience/ask-runtime";
+
+function safeInternalNext(value: string): string | null {
+  if (
+    !value ||
+    value.length > 2048 ||
+    !value.startsWith("/") ||
+    value.startsWith("//") ||
+    value.includes("\\") ||
+    /%(?:2f|5c)/i.test(value) ||
+    /[\u0000-\u001f\u007f]/.test(value)
+  ) return null;
+  try {
+    const target = new URL(value, "https://ondar.invalid");
+    if (
+      target.origin !== "https://ondar.invalid" ||
+      target.username ||
+      target.password ||
+      target.hash ||
+      !target.pathname.startsWith("/") ||
+      target.pathname.startsWith("//")
+    ) return null;
+    return target.pathname + target.search;
+  } catch {
+    return null;
+  }
+}
 
 export default function LoginPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const next = searchParams.get("next") || "";
+  const next = safeInternalNext(searchParams.get("next") || "");
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [loading, setLoading] = React.useState(false);
@@ -102,7 +127,14 @@ export default function LoginPage() {
     setOAuthLoading(provider);
     try {
       const authorizationUrl = await beginOAuth(provider);
-      window.location.href = authorizationUrl;
+      // OAuth initiation is a same-origin POST so the server can enforce
+      // Origin/Fetch Metadata before issuing the provider redirect.
+      const form = document.createElement("form");
+      form.method = "POST";
+      form.action = authorizationUrl;
+      form.hidden = true;
+      document.body.appendChild(form);
+      form.submit();
     } catch (e: any) {
       const providerName = provider === "google" ? "Google" : "Microsoft";
       setError(e?.message || `Failed to start ${providerName} sign-in`);
@@ -116,49 +148,17 @@ export default function LoginPage() {
     setLoading(true);
     try {
       const attemptedProof = challengeProof;
-      const res = await fetchWithAuth(`${env.NEXT_PUBLIC_API_URL}/api/v1/auth/login`, {
-        method: "POST",
-        // Required for the backend's account-bound returning-user admission
-        // cookie across app.getondar.com and api.getondar.com. Does not grant
-        // authentication; the password remains mandatory.
-        credentials: "include",
-        headers: {
-          "Content-Type": "application/json",
-          ...(attemptedProof ? { "X-Ondar-Login-Proof": attemptedProof } : {}),
-        },
-        body: JSON.stringify({ email, password }),
+      if (attemptedProof) setChallengeProof(null);
+      const body = await loginWithPassword({
+        email,
+        password,
+        loginProof: attemptedProof,
       });
-      const body = await res.json().catch(() => ({}));
-      // Proof is single-use even when the password is wrong.
+      // Proof is single-use; the server consumes it at Core on every attempt.
       if (attemptedProof) {
         setChallengeProof(null);
-        setChallengeRequired(!res.ok);
+        setChallengeRequired(false);
       }
-      if (!res.ok) {
-        if (res.status === 429 && body?.error?.code === "LOGIN_CHALLENGE_REQUIRED") {
-          setChallengeRequired(true);
-          throw new Error("Sign-in is busy. Complete a verification challenge to continue.");
-        }
-        if (body?.error?.code === "LOGIN_CHALLENGE_REPLAYED" ||
-            body?.error?.code === "LOGIN_CHALLENGE_INVALID") {
-          setChallengeRequired(true);
-          throw new Error("Your verification expired. Please complete a new challenge.");
-        }
-        if (res.status === 429) {
-          const seconds = Math.min(
-            60,
-            Math.max(1, Number.parseInt(res.headers.get("Retry-After") || "1", 10) || 1),
-          );
-          throw new Error(`Sign-in traffic is unusually high. Try again in ${seconds} seconds.`);
-        }
-        if (res.status === 503) {
-          throw new Error("Sign-in is temporarily unavailable. Please try again shortly.");
-        }
-        throw new Error(body?.error?.message || "Sign in failed");
-      }
-      // Persist tokens (BFF httpOnly will be set via Set-Cookie if backend does, but also store for lib/api-client localStorage compat)
-      if (body.access_token) localStorage.setItem("token", body.access_token);
-      if (body.refresh_token) localStorage.setItem("refresh_token", body.refresh_token);
       const orgId = body?.memberships?.[0]?.organization_id;
       if (orgId) {
         writeExperienceScope({ organizationId: orgId, branchId: null });
@@ -167,7 +167,21 @@ export default function LoginPage() {
       else if (next) router.push(next);
       else router.push("/onboarding");
     } catch (e: any) {
-      setError(e?.message || "Sign in failed");
+      if (challengeProof) setChallengeRequired(true);
+      if (e?.status === 429 && e?.code === "LOGIN_CHALLENGE_REQUIRED") {
+        setChallengeRequired(true);
+        setError("Sign-in is busy. Complete a verification challenge to continue.");
+      } else if (e?.code === "LOGIN_CHALLENGE_REPLAYED" || e?.code === "LOGIN_CHALLENGE_INVALID") {
+        setChallengeRequired(true);
+        setError("Your verification expired. Please complete a new challenge.");
+      } else if (e?.status === 429) {
+        const seconds = Math.min(60, Math.max(1, Number.parseInt(e?.retryAfter || "1", 10) || 1));
+        setError(`Sign-in traffic is unusually high. Try again in ${seconds} seconds.`);
+      } else if (e?.status === 503) {
+        setError("Sign-in is temporarily unavailable. Please try again shortly.");
+      } else {
+        setError(e?.message || "Sign in failed");
+      }
     } finally {
       setLoading(false);
     }

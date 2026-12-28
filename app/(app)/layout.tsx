@@ -1,6 +1,14 @@
-import { AppShell } from "@/components/kivo/app-shell";
+import { redirect } from "next/navigation";
 
-export default function AuthedLayout({ children }: { children: React.ReactNode }) {
-  // In real app: await requireOrgMembership(params.orgId); here demo orgId
-  return <AppShell orgId="org_demo">{children}</AppShell>;
+import { AppShell } from "@/components/kivo/app-shell";
+import { getSession } from "@/lib/auth";
+
+export default async function AuthedLayout({ children }: { children: React.ReactNode }) {
+  const session = await getSession();
+  if (!session) redirect("/login");
+
+  const membership = session.memberships.find((item) => item.status === "ACTIVE");
+  if (!membership) redirect("/onboarding");
+
+  return <AppShell orgId={membership.organization_id}>{children}</AppShell>;
 }

@@ -8,8 +8,7 @@ import { Input, Label } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
 import { GoogleButton } from "@/components/auth/GoogleButton";
 import { MicrosoftButton } from "@/components/auth/MicrosoftButton";
-import { beginOAuth, type OAuthProvider } from "@/features/auth/api";
-import { fetchWithAuth } from "@/lib/api-client";
+import { beginOAuth, signupWithPassword, type OAuthProvider } from "@/features/auth/api";
 import { env } from "@/lib/env";
 
 export default function SignupPage() {
@@ -25,7 +24,12 @@ export default function SignupPage() {
     setOAuthLoading(provider);
     try {
       const authorizationUrl = await beginOAuth(provider);
-      window.location.href = authorizationUrl;
+      const form = document.createElement("form");
+      form.method = "POST";
+      form.action = authorizationUrl;
+      form.hidden = true;
+      document.body.appendChild(form);
+      form.submit();
     } catch (e: any) {
       const providerName = provider === "google" ? "Google" : "Microsoft";
       setError(e?.message || `Failed to start ${providerName} sign-up`);
@@ -38,13 +42,7 @@ export default function SignupPage() {
     setError(null);
     setLoading(true);
     try {
-      const res = await fetchWithAuth(`${env.NEXT_PUBLIC_API_URL}/api/v1/auth/signup`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
-      });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body?.error?.message || "Sign up failed");
+      await signupWithPassword({ email, password });
       router.push(`/verify?email=${encodeURIComponent(email)}`);
     } catch (e: any) {
       setError(e?.message || "Sign up failed");

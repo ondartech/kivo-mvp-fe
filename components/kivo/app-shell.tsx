@@ -526,7 +526,7 @@ export function AppShell({
             </div>
 
             <Link
-              href="/app/settings/business"
+              href="/app/settings/security"
               className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-neutral-900 text-xs font-medium text-white"
               aria-label="User and settings"
               title="User and settings"

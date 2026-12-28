@@ -9,6 +9,7 @@ import {
   resolveBffSession,
   revokeBffSession,
   type BffSessionDependencies,
+  type BffSessionRevocationReason,
   type CreateBffSessionInput,
 } from "@/lib/server/bff/session-service";
 
@@ -103,10 +104,11 @@ export async function revokeBffSessionFromRequest(
   request: BffRouteRequest,
   response: BffRouteResponse,
   dependencies: BffSessionDependencies,
+  reason: BffSessionRevocationReason = "logout",
 ): Promise<boolean> {
   const handle = readBffSessionCookie(request);
   const revoked = handle
-    ? await revokeBffSession(handle, "logout", dependencies)
+    ? await revokeBffSession(handle, reason, dependencies)
     : false;
 
   clearBffSessionCookie(response);
